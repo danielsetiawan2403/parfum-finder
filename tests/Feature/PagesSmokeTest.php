@@ -33,7 +33,8 @@ class PagesSmokeTest extends TestCase
         $this->get(route('register'))->assertOk();
         $this->get(route('verification.form'))->assertOk()->assertSee('Verifikasi Email');
         $this->get(route('password.request'))->assertOk();
-        $this->get(route('password.reset', ['token' => 'sampletoken', 'email' => $customer->email]))->assertOk();
+        $this->get(route('password.verify.form'))->assertOk()->assertSee('Verifikasi Email');
+        $this->get(route('password.reset', ['token' => '123456', 'email' => $customer->email]))->assertOk()->assertSee('Update Password Baru');
 
         // Customer pages
         $this->actingAs($customer)->get(route('perfumes.index'))->assertOk();

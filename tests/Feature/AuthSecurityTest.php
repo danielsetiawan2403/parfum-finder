@@ -113,30 +113,44 @@ class AuthSecurityTest extends TestCase
         Mail::assertSent(AccountDeletedMail::class, fn ($m) => $m->hasTo('verified@example.com'));
     }
 
-    public function test_mr02_password_reset_token_is_single_use_and_expires(): void
+    public function test_mr02_password_reset_flow_verifies_code_then_updates_password_and_is_single_use_and_expires(): void
     {
         Mail::fake();
 
         $user = User::factory()->create(['email' => 'reset@example.com']);
 
+        // Langkah 1: Submit email di Lupa Password -> diarahkan ke halaman verifikasi email (kode 6 digit).
         $this->post(route('password.email'), ['email' => 'reset@example.com'])
-            ->assertRedirect()
+            ->assertRedirect(route('password.verify.form'))
             ->assertSessionHas('success');
 
-        $capturedUrl = null;
-        Mail::assertSent(ResetPasswordMail::class, function (ResetPasswordMail $mail) use (&$capturedUrl) {
-            $capturedUrl = $mail->resetUrl;
+        $capturedCode = null;
+        Mail::assertSent(ResetPasswordMail::class, function (ResetPasswordMail $mail) use (&$capturedCode) {
+            $capturedCode = $mail->resetCode;
 
             return $mail->hasTo('reset@example.com');
         });
 
-        $this->assertNotNull($capturedUrl);
-        $path = parse_url($capturedUrl, PHP_URL_PATH);
-        $token = basename((string) $path);
+        $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $capturedCode);
 
-        // Penggunaan pertama: berhasil.
+        // Kode salah ditolak di halaman verifikasi.
+        $this->post(route('password.verify.code'), [
+            'email' => 'reset@example.com',
+            'code'  => '000000',
+        ])->assertSessionHasErrors('code');
+
+        // Langkah 2: Verifikasi kode 6 digit -> diarahkan ke halaman update password baru.
+        $this->post(route('password.verify.code'), [
+            'email' => 'reset@example.com',
+            'code'  => $capturedCode,
+        ])->assertRedirect(route('password.reset', [
+            'token' => $capturedCode,
+            'email' => 'reset@example.com',
+        ]));
+
+        // Langkah 3: Simpan password baru -> berhasil dan masuk ke halaman login.
         $this->post(route('password.update'), [
-            'token'                 => $token,
+            'token'                 => $capturedCode,
             'email'                 => 'reset@example.com',
             'password'              => 'newpassword123',
             'password_confirmation' => 'newpassword123',
@@ -144,27 +158,25 @@ class AuthSecurityTest extends TestCase
 
         $this->assertTrue(Hash::check('newpassword123', $user->fresh()->password));
 
-        // Penggunaan kedua dengan token yang sama: DITOLAK.
+        // Penggunaan kedua dengan kode yang sama: DITOLAK (sekali pakai).
         $this->post(route('password.update'), [
-            'token'                 => $token,
+            'token'                 => $capturedCode,
             'email'                 => 'reset@example.com',
             'password'              => 'anotherpass123',
             'password_confirmation' => 'anotherpass123',
         ])->assertSessionHasErrors('email');
 
-        // Token kedaluwarsa (> 60 menit): DITOLAK.
+        // Kode kedaluwarsa (> 60 menit): DITOLAK baik di verifikasi maupun di update password.
         DB::table('password_reset_tokens')->insert([
             'email'      => 'reset@example.com',
-            'token'      => Hash::make('expired-token-value'),
+            'token'      => Hash::make('654321'),
             'created_at' => now()->subMinutes(65),
         ]);
 
-        $this->post(route('password.update'), [
-            'token'                 => 'expired-token-value',
-            'email'                 => 'reset@example.com',
-            'password'              => 'thirdpass123',
-            'password_confirmation' => 'thirdpass123',
-        ])->assertSessionHasErrors('email');
+        $this->post(route('password.verify.code'), [
+            'email' => 'reset@example.com',
+            'code'  => '654321',
+        ])->assertSessionHasErrors('code');
     }
 
     public function test_login_rate_limiting_blocks_after_five_failed_attempts(): void

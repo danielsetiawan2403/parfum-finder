@@ -46,19 +46,20 @@ class EmailService
         );
     }
 
-    public function sendPasswordResetEmail(User $user, string $token): EmailLog
+    public function sendPasswordResetEmail(User $user, string $code): EmailLog
     {
-        $url = route('password.reset', ['token' => $token, 'email' => $user->email]);
-        $mailable = new ResetPasswordMail($user->name, $url, 60);
+        $url = route('password.reset', ['token' => $code, 'email' => $user->email]);
+        $mailable = new ResetPasswordMail($user->name, $code, $url, 60);
 
         return $this->sendAndLog(
             type: EmailLog::TYPE_PASSWORD_RESET,
             recipientEmail: $user->email,
             recipientName: $user->name,
-            subject: 'Reset password akun Parfum Finder kamu',
+            subject: 'Kode Verifikasi Reset Password Parfum Finder',
             mailable: $mailable,
             payload: [
                 'recipient_name' => $user->name,
+                'reset_code'     => $code,
                 'reset_url'      => $url,
             ],
             userId: $user->id,
@@ -311,6 +312,7 @@ class EmailService
             EmailLog::TYPE_PASSWORD_RESET => isset($payload['reset_url'])
                 ? new ResetPasswordMail(
                     (string) ($payload['recipient_name'] ?? $log->recipient_name ?? 'Pengguna'),
+                    (string) ($payload['reset_code'] ?? '------'),
                     (string) $payload['reset_url'],
                     60,
                 )

@@ -16,7 +16,7 @@
     <main class="glass p-4 w-100" style="max-width: 24rem;">
         <h1 class="fs-4 fw-bold text-center">Lupa Password</h1>
         <p class="text-center pf-xs text-white-50 mt-2 mb-0">
-            Masukkan alamat email yang terdaftar. Kami akan mengirimkan tautan reset password yang berlaku 60 menit (sekali pakai).
+            Masukkan alamat email yang terdaftar. Kami akan mengirimkan kode verifikasi 6 digit (berlaku 60 menit) untuk memperbarui password kamu.
         </p>
 
         <form action="{{ route('password.email') }}" method="POST" class="mt-4 d-grid gap-3" novalidate>
@@ -37,7 +37,7 @@
                        class="form-control py-2">
             </div>
 
-            <button type="submit" class="btn btn-dark rounded-pill py-2 fw-bold">Kirim Tautan Reset</button>
+            <button type="submit" class="btn btn-dark rounded-pill py-2 fw-bold">Kirim Kode Verifikasi</button>
         </form>
 
         <p class="text-center mt-4 mb-0">

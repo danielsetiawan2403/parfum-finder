@@ -33,9 +33,12 @@ Route::middleware('guest')->group(function () {
     Route::post('/verifikasi-email', [AuthController::class, 'verifyCode'])->name('verification.code');
     Route::post('/verifikasi-email/kirim-ulang', [AuthController::class, 'resendVerification'])->name('verification.send');
 
-    // MR-02: Lupa password & reset password berbatas waktu (sekali pakai)
+    // MR-02: Lupa password -> verifikasi email (kode 6 digit) -> update password baru
     Route::get('/lupa-password', [PasswordResetController::class, 'showForgotForm'])->name('password.request');
     Route::post('/lupa-password', [PasswordResetController::class, 'sendResetLink'])->name('password.email');
+    Route::get('/lupa-password/verifikasi', [PasswordResetController::class, 'showVerifyCodeForm'])->name('password.verify.form');
+    Route::post('/lupa-password/verifikasi', [PasswordResetController::class, 'verifyCode'])->name('password.verify.code');
+    Route::post('/lupa-password/kirim-ulang', [PasswordResetController::class, 'resendCode'])->name('password.resend');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
 });

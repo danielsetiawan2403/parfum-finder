@@ -14,6 +14,7 @@ class ResetPasswordMail extends Mailable
 
     public function __construct(
         public string $recipientName,
+        public string $resetCode,
         public string $resetUrl,
         public int $expiresMinutes = 60,
     ) {
@@ -21,7 +22,7 @@ class ResetPasswordMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Reset password akun Parfum Finder kamu');
+        return new Envelope(subject: 'Kode Verifikasi Reset Password Parfum Finder');
     }
 
     public function content(): Content

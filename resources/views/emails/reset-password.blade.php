@@ -18,20 +18,28 @@
                     </tr>
                     <tr>
                         <td style="padding:24px; font-size:15px;">
-                            <h1 style="margin:0 0 14px; font-size:20px; color:#111827;">Reset Password Akun</h1>
+                            <h1 style="margin:0 0 14px; font-size:20px; color:#111827;">Verifikasi Reset Password</h1>
                             <p style="margin:0 0 12px;">Halo {{ $recipientName }},</p>
-                            <p style="margin:0 0 16px;">
-                                Kami menerima permintaan reset password untuk akun Parfum Finder kamu. Klik tombol di bawah untuk membuat password baru.
+                            <p style="margin:0 0 14px;">
+                                Kami menerima permintaan reset password untuk akun Parfum Finder kamu. Masukkan kode verifikasi 6 digit berikut untuk melanjutkan ke halaman update password baru:
                             </p>
-                            <p style="margin:20px 0; text-align:center;">
+                            <div style="margin:18px 0; padding:16px; background:#fff3f3; border:1px dashed #dc3545; border-radius:8px; text-align:center;">
+                                <div style="font-size:12px; color:#6b7280; margin-bottom:4px;">KODE VERIFIKASI RESET PASSWORD</div>
+                                <div style="font-size:32px; font-weight:bold; letter-spacing:8px; color:#dc3545; font-family:Consolas, monospace;">
+                                    {{ $resetCode }}
+                                </div>
+                            </div>
+                            <p style="margin:0 0 14px; font-size:14px; color:#374151; text-align:center;">
+                                Atau klik tombol di bawah ini untuk langsung membuka halaman update password:
+                            </p>
+                            <p style="margin:16px 0; text-align:center;">
                                 <a href="{{ $resetUrl }}"
                                    style="display:inline-block; background:#dc3545; color:#ffffff; text-decoration:none; font-weight:bold; padding:12px 24px; border-radius:999px;">
-                                    Atur Ulang Password
+                                    Update Password Baru
                                 </a>
                             </p>
                             <p style="margin:0 0 12px; font-size:13px; color:#6b7280;">
-                                Tautan ini bersifat <strong>sekali pakai</strong> dan hanya berlaku selama {{ $expiresMinutes }} menit. Jika tombol tidak berfungsi, salin tautan berikut:<br>
-                                <span style="word-break:break-all; color:#374151;">{{ $resetUrl }}</span>
+                                Kode dan tautan ini bersifat <strong>sekali pakai</strong> dan hanya berlaku selama {{ $expiresMinutes }} menit.
                             </p>
                             <p style="margin:24px 0 0;">Salam,<br>Tim Parfum Finder</p>
                         </td>
