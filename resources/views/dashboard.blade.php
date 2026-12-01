@@ -27,6 +27,14 @@
     {{-- Daftar parfum --}}
     <section class="px-3 py-4">
         <div class="container" style="max-width: 64rem;">
+            @if (session('success'))
+                <div role="alert" class="alert alert-success small">{{ session('success') }}</div>
+            @endif
+
+            @if (session('warning'))
+                <div role="alert" class="alert alert-warning small">{{ session('warning') }}</div>
+            @endif
+
             @if ($perfumes->isEmpty())
                 <p class="small text-white-50 text-center py-5">Parfum tidak ditemukan. Coba kata kunci atau kategori lain.</p>
             @else
@@ -39,7 +47,14 @@
                                     <img src="{{ asset($perfume->image) }}" alt="{{ $perfume->name }}"
                                          loading="lazy" onerror="this.style.display='none'">
                                 </div>
-                                <p class="pf-xs fw-bold text-center lh-sm m-0 px-2 py-2 d-flex align-items-center justify-content-center" style="min-height: 3rem;">{{ $perfume->name }}</p>
+                                <div class="px-2 py-2 text-center d-flex flex-column justify-content-center" style="min-height: 3.8rem;">
+                                    <p class="pf-xs fw-bold lh-sm m-0">{{ $perfume->name }}</p>
+                                    @if ($perfume->price > 0)
+                                        <p class="text-warning fw-semibold m-0 mt-1" style="font-size: .68rem;">
+                                            Rp {{ number_format($perfume->price, 0, ',', '.') }}
+                                        </p>
+                                    @endif
+                                </div>
                             </a>
                         </div>
                     @endforeach

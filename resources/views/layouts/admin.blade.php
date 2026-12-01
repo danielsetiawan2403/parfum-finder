@@ -21,9 +21,12 @@
     </header>
     <div class="overlay" data-nav-close></div>
 
-    {{-- Jumlah percakapan yang menunggu balasan admin (pesan terakhir dari customer).
-         Jika lebih dari 0, menu Chat Konsultasi diberi titik merah. --}}
-    @php $pendingChats = \App\Http\Controllers\Admin\ChatController::pendingCount(); @endphp
+    @php
+        $pendingChats   = \App\Http\Controllers\Admin\ChatController::pendingCount();
+        $pendingPremium = \App\Http\Controllers\Admin\PremiumMemberController::pendingVerificationCount();
+        $pendingOrders  = \App\Http\Controllers\Admin\OrderController::pendingVerificationCount();
+        $failedEmails   = \App\Http\Controllers\Admin\EmailLogController::failedCount();
+    @endphp
 
     <aside class="sidebar" id="sidebar">
         <h1 class="brand">Admin Panel</h1>
@@ -31,14 +34,34 @@
         <nav class="nav" aria-label="Menu admin">
             <a href="{{ route('admin.dashboard') }}" class="nav-link" @if (request()->routeIs('admin.dashboard')) aria-current="page" @endif>Dashboard</a>
             <a href="{{ route('admin.perfumes.index') }}" class="nav-link" @if (request()->routeIs('admin.perfumes.*')) aria-current="page" @endif>Data Parfum</a>
+            <a href="{{ route('admin.orders.index') }}" class="nav-link" @if (request()->routeIs('admin.orders.*')) aria-current="page" @endif>
+                Pesanan Parfum
+                @if ($pendingOrders > 0)
+                    <span class="nav-dot" title="{{ $pendingOrders }} pesanan menunggu verifikasi" aria-hidden="true"></span>
+                    <span class="sr-only">{{ $pendingOrders }} pesanan menunggu verifikasi</span>
+                @endif
+            </a>
             <a href="{{ route('admin.users.index') }}" class="nav-link" @if (request()->routeIs('admin.users.*')) aria-current="page" @endif>Data User</a>
-            <a href="{{ route('admin.premium.index') }}" class="nav-link" @if (request()->routeIs('admin.premium.*')) aria-current="page" @endif>Member Premium</a>
+            <a href="{{ route('admin.premium.index') }}" class="nav-link" @if (request()->routeIs('admin.premium.*')) aria-current="page" @endif>
+                Member Premium
+                @if ($pendingPremium > 0)
+                    <span class="nav-dot" title="{{ $pendingPremium }} tagihan Premium menunggu verifikasi" aria-hidden="true"></span>
+                    <span class="sr-only">{{ $pendingPremium }} tagihan Premium menunggu verifikasi</span>
+                @endif
+            </a>
             <a href="{{ route('admin.reviews.index') }}" class="nav-link" @if (request()->routeIs('admin.reviews.*')) aria-current="page" @endif>Data Ulasan</a>
             <a href="{{ route('admin.chats.index') }}" class="nav-link" @if (request()->routeIs('admin.chats.*')) aria-current="page" @endif>
                 Chat Konsultasi
                 @if ($pendingChats > 0)
                     <span class="nav-dot" title="{{ $pendingChats }} chat belum dibalas" aria-hidden="true"></span>
                     <span class="sr-only">{{ $pendingChats }} chat belum dibalas</span>
+                @endif
+            </a>
+            <a href="{{ route('admin.email-logs.index') }}" class="nav-link" @if (request()->routeIs('admin.email-logs.*')) aria-current="page" @endif>
+                Log Email
+                @if ($failedEmails > 0)
+                    <span class="nav-dot" title="{{ $failedEmails }} email gagal terkirim" aria-hidden="true"></span>
+                    <span class="sr-only">{{ $failedEmails }} email gagal terkirim</span>
                 @endif
             </a>
 
@@ -63,7 +86,7 @@
         </div>
     </main>
 
-    {{-- Dialog konfirmasi hapus (dipakai form dengan atribut data-confirm).
+    {{-- Dialog konfirmasi (dipakai form dengan atribut data-confirm).
          Kolom alasan hanya tampil untuk form yang juga punya atribut data-reason. --}}
     <dialog class="confirm" id="confirmDialog" aria-labelledby="confirmTitle">
         <form method="dialog">
@@ -71,20 +94,21 @@
             <p data-confirm-message></p>
 
             <div class="confirm-reason" data-confirm-reason hidden>
-                <label for="confirmReasonPreset" class="field-label">Alasan penghapusan</label>
+                <label for="confirmReasonPreset" class="field-label">Alasan</label>
                 <select id="confirmReasonPreset" data-reason-preset>
                     <option value="">Pilih alasan cepat...</option>
                     <option value="Berkata kasar atau toxic di ulasan">Berkata kasar atau toxic di ulasan</option>
                     <option value="Mengirim spam atau iklan di ulasan atau chat">Mengirim spam atau iklan</option>
                     <option value="Melanggar ketentuan penggunaan Parfum Finder">Melanggar ketentuan penggunaan</option>
                     <option value="Akun palsu atau ganda">Akun palsu atau ganda</option>
+                    <option value="Bukti pembayaran tidak sesuai atau tidak terbaca">Bukti pembayaran tidak sesuai atau tidak terbaca</option>
                     <option value="__other">Lainnya (tulis sendiri)</option>
                 </select>
 
                 <label for="confirmReasonText" class="sr-only">Tulis alasan</label>
-                <textarea id="confirmReasonText" data-reason-text rows="3" maxlength="500" placeholder="Tulis alasan penghapusan..."></textarea>
+                <textarea id="confirmReasonText" data-reason-text rows="3" maxlength="500" placeholder="Tulis alasan..."></textarea>
 
-                <p class="hint">Alasan ini dikirim ke email user dan tampil saat user mencoba login.</p>
+                <p class="hint">Alasan ini akan dicatat sebagai riwayat tindakan admin.</p>
                 <p class="field-error" data-reason-error role="alert" hidden>Alasan wajib diisi (minimal 5 karakter).</p>
             </div>
 
@@ -100,7 +124,6 @@
             var body = document.body;
             var toggle = document.getElementById('navToggle');
 
-            // Menu samping (layar kecil)
             function setNav(open) {
                 body.classList.toggle('nav-open', open);
                 if (toggle) { toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); }
@@ -111,8 +134,6 @@
             });
             document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { setNav(false); } });
 
-            // Konfirmasi sebelum menghapus. Form dengan atribut data-reason juga meminta alasan,
-            // yang dikirim lewat input hidden bernama "reason" di form tersebut.
             var dialog = document.getElementById('confirmDialog');
             var reasonBox = dialog ? dialog.querySelector('[data-confirm-reason]') : null;
             var reasonText = dialog ? dialog.querySelector('[data-reason-text]') : null;
@@ -131,10 +152,9 @@
                     e.preventDefault();
                     var needsReason = form.hasAttribute('data-reason');
 
-                    // Browser lama tanpa <dialog>: pakai kotak bawaan browser.
                     if (!dialog || typeof dialog.showModal !== 'function') {
                         if (needsReason) {
-                            var typed = window.prompt(form.dataset.confirm + '\n\nAlasan penghapusan (dikirim ke email user):');
+                            var typed = window.prompt(form.dataset.confirm + '\n\nAlasan:');
                             if (typed !== null && typed.trim().length >= 5) {
                                 setReason(form, typed.trim());
                                 form.submit();
@@ -164,7 +184,6 @@
                 });
             });
 
-            // Pilihan alasan cepat mengisi kolom teks (tetap bisa diedit).
             if (reasonPreset) {
                 reasonPreset.addEventListener('change', function () {
                     if (reasonPreset.value === '__other') { reasonText.value = ''; }
@@ -174,7 +193,6 @@
                 });
             }
 
-            // Tombol Hapus tidak menutup dialog sebelum alasan diisi.
             if (okButton) {
                 okButton.addEventListener('click', function (e) {
                     if (pending && pending.hasAttribute('data-reason') && reasonText.value.trim().length < 5) {
@@ -196,7 +214,6 @@
                 });
             }
 
-            // Gulir ke pesan error pertama dan ke pesan chat terbaru
             var firstError = document.querySelector('.field-error');
             if (firstError) { firstError.scrollIntoView({ block: 'center' }); }
 

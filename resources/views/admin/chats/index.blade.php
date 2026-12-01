@@ -15,13 +15,18 @@
 @endsection
 
 @push('scripts')
-    <script src="{{ asset('js/live-chat.js') }}?v=1"></script>
+    <script src="{{ asset('js/live-chat.js') }}?v=2"></script>
     <script>
         (function () {
             var target = document.getElementById('chat-list');
             if (!target || !window.LiveChat) { return; }
 
-            LiveChat.watchHtml({ target: target, url: @json(route('admin.chats.index')), interval: 6000 });
+            LiveChat.watchHtml({
+                target: target,
+                url: @json(route('admin.chats.index')),
+                minInterval: 6000,
+                maxInterval: 30000
+            });
         })();
     </script>
 @endpush

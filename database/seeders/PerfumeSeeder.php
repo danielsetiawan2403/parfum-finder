@@ -49,7 +49,10 @@ class PerfumeSeeder extends Seeder
         ];
 
         foreach ($detailed as $perfume) {
-            Perfume::updateOrCreate(['name' => $perfume['name']], $perfume);
+            $record = Perfume::updateOrCreate(['name' => $perfume['name']], $perfume);
+            if ($record->wasRecentlyCreated && ! isset($perfume['stock'])) {
+                $record->update(['stock' => 20]);
+            }
         }
 
         // Parfum lain: semua data sudah lengkap (harga = perkiraan harga pasar, silakan sesuaikan).
@@ -177,7 +180,10 @@ class PerfumeSeeder extends Seeder
         ];
 
         foreach ($others as $perfume) {
-            Perfume::updateOrCreate(['name' => $perfume['name']], $perfume);
+            $record = Perfume::updateOrCreate(['name' => $perfume['name']], $perfume);
+            if ($record->wasRecentlyCreated && ! isset($perfume['stock'])) {
+                $record->update(['stock' => 20]);
+            }
         }
     }
 }

@@ -1,12 +1,13 @@
 /*
- * Chat "realtime" tanpa websocket (cocok untuk hosting gratis seperti InfinityFree).
- * Caranya polling: browser bertanya ke server tiap beberapa detik, "ada pesan baru?".
+ * Chat "realtime" tanpa websocket (cocok untuk hosting tanpa WebSocket & batas ~50.000 hit/hari).
  *
- * Hemat jatah hosting:
- *  - berhenti bertanya saat tab disembunyikan, lalu langsung bertanya lagi saat tab dibuka;
- *  - satu permintaan pada satu waktu (tidak menumpuk kalau server lambat);
- *  - kalau server error, jeda makin panjang (maksimal 30 detik);
- *  - kalau sesi habis atau akses ditolak, polling berhenti.
+ * MR-05: Jeda polling dinamis (adaptive backoff):
+ *  - Saat percakapan aktif: mulai dari 5 detik (minInterval).
+ *  - Saat sepi (tidak ada pesan baru): jeda naik bertahap hingga 30 detik (maxInterval).
+ *  - Saat ada pesan baru, user mengirim/mengetik, atau tab kembali dibuka: jeda langsung kembali ke 5 detik.
+ *  - Berhenti polling saat tab disembunyikan (document.hidden).
+ *  - Satu permintaan pada satu waktu dan backoff eksponensial bila server error.
+ *  - Berhenti total jika sesi habis atau akses ditolak (401/403/404).
  */
 (function (window, document) {
     'use strict';
@@ -18,18 +19,32 @@
     }
 
     /**
-     * Ambil pesan baru berkala dan tambahkan ke kotak chat.
+     * Hitung jeda berikutnya (ms) secara dinamis:
+     * 5s -> 7.5s -> 11.25s -> 16.875s -> 25.3s -> 30s (maksimal).
+     */
+    function computeDynamicDelay(minInterval, maxInterval, idleSteps) {
+        if (idleSteps <= 0) {
+            return minInterval;
+        }
+        return Math.min(maxInterval, Math.round(minInterval * Math.pow(1.5, idleSteps)));
+    }
+
+    /**
+     * Ambil pesan baru berkala dengan jeda polling dinamis dan tambahkan ke kotak chat.
      *
-     * opts.box      elemen kotak chat (yang bisa di-scroll)
-     * opts.pollUrl  alamat endpoint pesan baru
-     * opts.render   function(pesan) -> elemen yang ditambahkan ke box
-     * opts.lastId   id pesan terakhir yang sudah tampil
-     * opts.interval jeda antar permintaan (ms), default 4000
+     * opts.box         elemen kotak chat (yang bisa di-scroll)
+     * opts.pollUrl     alamat endpoint pesan baru
+     * opts.render      function(pesan) -> elemen yang ditambahkan ke box
+     * opts.lastId      id pesan terakhir yang sudah tampil
+     * opts.minInterval jeda saat aktif (ms), default 5000
+     * opts.maxInterval jeda maksimal saat sepi (ms), default 30000
      */
     function watchMessages(opts) {
         var box = opts.box;
-        var base = opts.interval || 4000;
-        var delay = base;
+        var minInterval = opts.minInterval || opts.interval || 5000;
+        var maxInterval = opts.maxInterval || 30000;
+        var delay = minInterval;
+        var idleSteps = 0;
         var lastId = opts.lastId || 0;
         var seen = {};
         var timer = null;
@@ -45,8 +60,12 @@
             return box.scrollHeight - box.scrollTop - box.clientHeight < 80;
         }
 
-        // Tambah pesan yang belum tampil. Pesan yang sudah ada (id sama) dilewati,
-        // jadi pesan yang baru saya kirim tidak dobel saat polling ikut membawanya.
+        function resetToActive() {
+            idleSteps = 0;
+            fails = 0;
+            delay = minInterval;
+        }
+
         function add(list) {
             var stick = nearBottom();
             var added = false;
@@ -79,6 +98,16 @@
             timer = setTimeout(poll, delay);
         }
 
+        // Dipanggil saat user mengirim pesan atau mulai mengetik: percepat kembali polling.
+        function notifyActivity() {
+            if (stopped) { return; }
+            var wasSlow = delay > minInterval;
+            resetToActive();
+            if (wasSlow && !busy && !document.hidden) {
+                schedule();
+            }
+        }
+
         function poll() {
             if (stopped) { return; }
             if (busy || document.hidden) { schedule(); return; }
@@ -98,20 +127,27 @@
             }).then(function (data) {
                 busy = false;
                 fails = 0;
-                delay = base;
-                if (data && data.messages && data.messages.length) { add(data.messages); }
+
+                var hasNew = Boolean(data && data.messages && data.messages.length && add(data.messages));
+                if (hasNew) {
+                    resetToActive();
+                } else {
+                    idleSteps += 1;
+                    delay = computeDynamicDelay(minInterval, maxInterval, idleSteps);
+                }
+
                 schedule();
             }).catch(function () {
-                // Balasan bukan JSON (misalnya halaman tantangan dari hosting) atau koneksi putus: coba lagi nanti.
                 busy = false;
                 fails += 1;
-                delay = Math.min(30000, base * Math.pow(2, fails));
+                delay = Math.min(maxInterval, minInterval * Math.pow(2, fails));
                 schedule();
             });
         }
 
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden && !stopped) {
+                resetToActive();
                 clearTimeout(timer);
                 poll();
             }
@@ -119,24 +155,45 @@
 
         schedule();
 
-        return { add: add };
+        return {
+            add: add,
+            notifyActivity: notifyActivity,
+            getDelay: function () { return delay; }
+        };
     }
 
     /**
      * Kirim form lewat AJAX supaya halaman tidak dimuat ulang.
-     * Kalau JavaScript tidak jalan, form tetap terkirim seperti biasa.
      *
      * opts.onMessage  function(pesan) dipanggil setelah pesan tersimpan
      * opts.onError    function(teks) dipanggil saat gagal (teks kosong = hapus pesan error)
+     * opts.onActivity function() dipanggil saat user mengirim atau mengetik (untuk reset jeda polling)
      */
     function bindForm(form, opts) {
         var textarea = form.querySelector('textarea');
         var button = form.querySelector('button[type="submit"]');
         var sending = false;
+        var lastTypingSignal = 0;
 
         function setSending(on) {
             sending = on;
             if (button) { button.disabled = on; }
+        }
+
+        function signalActivity() {
+            if (typeof opts.onActivity === 'function') {
+                opts.onActivity();
+            }
+        }
+
+        if (textarea) {
+            textarea.addEventListener('input', function () {
+                var now = Date.now();
+                if (now - lastTypingSignal > 3000) {
+                    lastTypingSignal = now;
+                    signalActivity();
+                }
+            });
         }
 
         form.addEventListener('submit', function (e) {
@@ -149,6 +206,7 @@
             }
 
             setSending(true);
+            signalActivity();
 
             fetch(form.action, {
                 method: 'POST',
@@ -166,6 +224,7 @@
                     textarea.value = '';
                     opts.onError('');
                     opts.onMessage(r.data.message);
+                    signalActivity();
                     textarea.focus();
                     return;
                 }
@@ -193,12 +252,13 @@
     }
 
     /**
-     * Muat ulang sebuah bagian halaman dari server berkala (dipakai untuk daftar chat admin).
-     * Server mengirim potongan HTML-nya saja; DOM hanya diganti kalau isinya berubah.
+     * Muat ulang sebuah bagian halaman dari server berkala dengan jeda dinamis (daftar chat admin).
      */
     function watchHtml(opts) {
-        var base = opts.interval || 6000;
-        var delay = base;
+        var minInterval = opts.minInterval || opts.interval || 6000;
+        var maxInterval = opts.maxInterval || 30000;
+        var delay = minInterval;
+        var idleSteps = 0;
         var fails = 0;
         var timer = null;
         var busy = false;
@@ -227,22 +287,30 @@
             }).then(function (html) {
                 busy = false;
                 fails = 0;
-                delay = base;
+
                 if (html !== null && html !== current && html.indexOf('<!DOCTYPE') === -1) {
                     opts.target.innerHTML = html;
                     current = html;
+                    idleSteps = 0;
+                    delay = minInterval;
+                } else {
+                    idleSteps += 1;
+                    delay = computeDynamicDelay(minInterval, maxInterval, idleSteps);
                 }
+
                 schedule();
             }).catch(function () {
                 busy = false;
                 fails += 1;
-                delay = Math.min(30000, base * Math.pow(2, fails));
+                delay = Math.min(maxInterval, minInterval * Math.pow(2, fails));
                 schedule();
             });
         }
 
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden && !stopped) {
+                idleSteps = 0;
+                delay = minInterval;
                 clearTimeout(timer);
                 refresh();
             }
@@ -254,6 +322,7 @@
     window.LiveChat = {
         watchMessages: watchMessages,
         bindForm: bindForm,
-        watchHtml: watchHtml
+        watchHtml: watchHtml,
+        computeDynamicDelay: computeDynamicDelay
     };
 })(window, document);

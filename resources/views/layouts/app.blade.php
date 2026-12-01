@@ -18,6 +18,24 @@
 
     @include('partials.navbar')
 
+    {{-- MR-02: Banner pengingat verifikasi email untuk customer yang belum memverifikasi email --}}
+    @auth
+        @if (! auth()->user()->isAdmin() && ! auth()->user()->hasVerifiedEmail() && ! request()->routeIs('premium', 'premium.*'))
+            <div class="bg-warning-subtle text-dark border-bottom border-warning py-2 px-3">
+                <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 pf-xs" style="max-width: 64rem;">
+                    <span>
+                        <strong>Email belum terverifikasi:</strong>
+                        Verifikasi alamat <strong>{{ auth()->user()->email }}</strong> agar kamu bisa menerima pemberitahuan resmi dari Parfum Finder.
+                    </span>
+                    <form action="{{ route('verification.send') }}" method="POST" class="m-0">
+                        @csrf
+                        <button type="submit" class="btn btn-dark btn-sm rounded-pill pf-xs fw-semibold py-0 px-3">Kirim Ulang Verifikasi</button>
+                    </form>
+                </div>
+            </div>
+        @endif
+    @endauth
+
     <main class="flex-grow-1">
         @yield('content')
     </main>

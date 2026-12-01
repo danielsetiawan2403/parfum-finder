@@ -65,7 +65,7 @@
 @endsection
 
 @push('scripts')
-    <script src="{{ asset('js/live-chat.js') }}?v=1"></script>
+    <script src="{{ asset('js/live-chat.js') }}?v=2"></script>
     <script>
         (function () {
             var box = document.getElementById('chat-box');
@@ -110,17 +110,21 @@
             // id pesan terakhir yang sudah tampil (0 kalau belum ada pesan).
             var lastId = {{ (int) ($messages->last()->id ?? 0) }};
 
+            // MR-05: Jeda polling dinamis (5 detik saat aktif, naik bertahap hingga 30 detik saat sepi).
             var live = LiveChat.watchMessages({
                 box: box,
                 pollUrl: @json(route('chat.poll')),
                 lastId: lastId,
+                minInterval: 5000,
+                maxInterval: 30000,
                 render: render
             });
 
-            // Pesan yang baru dikirim langsung tampil tanpa menunggu polling berikutnya.
+            // Pesan yang baru dikirim langsung tampil & mengembalikan jeda polling ke mode aktif.
             LiveChat.bindForm(form, {
                 onMessage: function (m) { live.add([m]); box.scrollTop = box.scrollHeight; },
-                onError: showError
+                onError: showError,
+                onActivity: live.notifyActivity
             });
         })();
     </script>

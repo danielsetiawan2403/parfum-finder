@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Perfume;
+use App\Models\StockLog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -42,8 +44,10 @@ class PerfumeController extends Controller
 
     public function create()
     {
+        $perfume = new Perfume(['stock' => 15]);
+
         return view('admin.perfumes.create', [
-            'perfume'    => new Perfume(),
+            'perfume'    => $perfume,
             'categories' => $this->categories(),
         ]);
     }
@@ -51,12 +55,25 @@ class PerfumeController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
+        $stockNote = trim((string) $request->input('stock_note', '')) ?: 'Stok awal saat tambah parfum';
 
         $data['image'] = $request->hasFile('image')
             ? $this->storeImage($request->file('image'), $data['name'])
             : null;
 
-        Perfume::create($data);
+        DB::transaction(function () use ($data, $request, $stockNote) {
+            $perfume = Perfume::create($data);
+
+            StockLog::create([
+                'perfume_id'   => $perfume->id,
+                'user_id'      => $request->user()->id,
+                'change'       => (int) $perfume->stock,
+                'stock_before' => 0,
+                'stock_after'  => (int) $perfume->stock,
+                'reason'       => $stockNote,
+                'created_at'   => now(),
+            ]);
+        });
 
         return redirect()->route('admin.perfumes.index')
             ->with('success', "Parfum \"{$data['name']}\" berhasil ditambahkan.");
@@ -64,23 +81,48 @@ class PerfumeController extends Controller
 
     public function edit(Perfume $perfume)
     {
+        $stockLogs = $perfume->stockLogs()
+            ->with('user')
+            ->latest('id')
+            ->limit(15)
+            ->get();
+
         return view('admin.perfumes.edit', [
             'perfume'    => $perfume,
             'categories' => $this->categories(),
+            'stockLogs'  => $stockLogs,
         ]);
     }
 
     public function update(Request $request, Perfume $perfume): RedirectResponse
     {
-        $data     = $this->validated($request);
-        $oldImage = $perfume->image;
+        $data      = $this->validated($request);
+        $oldImage  = $perfume->image;
+        $oldStock  = (int) $perfume->stock;
+        $newStock  = (int) $data['stock'];
+        $stockNote = trim((string) $request->input('stock_note', '')) ?: 'Penyesuaian stok oleh admin';
 
         // Tanpa file baru, foto lama tetap dipakai.
         if ($request->hasFile('image')) {
             $data['image'] = $this->storeImage($request->file('image'), $data['name']);
         }
 
-        $perfume->update($data);
+        DB::transaction(function () use ($perfume, $data, $oldStock, $newStock, $request, $stockNote) {
+            $perfume->update($data);
+
+            // MR-09: Catat siapa dan kapan admin mengubah stok parfum.
+            if ($oldStock !== $newStock) {
+                StockLog::create([
+                    'perfume_id'   => $perfume->id,
+                    'user_id'      => $request->user()->id,
+                    'change'       => $newStock - $oldStock,
+                    'stock_before' => $oldStock,
+                    'stock_after'  => $newStock,
+                    'reason'       => $stockNote,
+                    'created_at'   => now(),
+                ]);
+            }
+        });
 
         if ($request->hasFile('image')) {
             $this->deleteUploadedImage($oldImage);
@@ -95,7 +137,7 @@ class PerfumeController extends Controller
         $name  = $perfume->name;
         $image = $perfume->image;
 
-        $perfume->delete(); // ulasan parfum ini ikut terhapus (cascade)
+        $perfume->delete(); // ulasan parfum ini ikut terhapus (cascade); item pesanan tetap aman (nullOnDelete)
 
         $this->deleteUploadedImage($image);
 
@@ -111,11 +153,13 @@ class PerfumeController extends Controller
             'name'         => ['required', 'string', 'max:255'],
             'category'     => ['required', 'string', Rule::in($this->categories())],
             'price'        => ['required', 'integer', 'min:0', 'max:999999999'],
+            'stock'        => ['required', 'integer', 'min:0', 'max:999999'],
             'top_notes'    => ['nullable', 'string', 'max:1000'],
             'middle_notes' => ['nullable', 'string', 'max:1000'],
             'base_notes'   => ['nullable', 'string', 'max:1000'],
             'description'  => ['nullable', 'string', 'max:3000'],
             'image'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'stock_note'   => ['nullable', 'string', 'max:255'],
         ], [
             'name.required'     => 'Nama parfum wajib diisi.',
             'name.max'          => 'Nama parfum maksimal 255 karakter.',
@@ -125,6 +169,10 @@ class PerfumeController extends Controller
             'price.integer'     => 'Harga harus berupa angka bulat, tanpa titik atau koma.',
             'price.min'         => 'Harga tidak boleh negatif.',
             'price.max'         => 'Harga terlalu besar.',
+            'stock.required'    => 'Stok wajib diisi.',
+            'stock.integer'     => 'Stok harus berupa angka bulat.',
+            'stock.min'         => 'Stok tidak boleh negatif.',
+            'stock.max'         => 'Stok terlalu besar.',
             'top_notes.max'     => 'Top notes maksimal 1000 karakter.',
             'middle_notes.max'  => 'Middle notes maksimal 1000 karakter.',
             'base_notes.max'    => 'Base notes maksimal 1000 karakter.',
@@ -134,8 +182,8 @@ class PerfumeController extends Controller
             'image.max'         => 'Ukuran foto maksimal 2 MB.',
         ]);
 
-        // File ditangani terpisah; teks kosong disimpan sebagai NULL.
-        unset($data['image']);
+        // File & catatan stok ditangani terpisah; teks kosong disimpan sebagai NULL.
+        unset($data['image'], $data['stock_note']);
 
         foreach (['top_notes', 'middle_notes', 'base_notes', 'description'] as $field) {
             $data[$field] = filled($data[$field] ?? null) ? trim($data[$field]) : null;

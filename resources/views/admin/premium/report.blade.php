@@ -16,8 +16,6 @@
             color: #0b1220;
             background: #e5e7eb;
         }
-
-        /* ----- Bilah atas (hanya di layar, tidak ikut tercetak) ----- */
         .toolbar {
             position: sticky; top: 0; z-index: 5;
             display: flex; flex-wrap: wrap; align-items: center;
@@ -50,13 +48,10 @@
         .presets a:hover { background: #f1f5f9; }
         .presets a.is-active { background: #0b1220; border-color: #0b1220; color: #fff; }
         .tb-print { margin-left: auto; }
-
-        /* ----- Kertas ----- */
         .sheet {
             max-width: 860px; margin: 18px auto 40px; padding: 30px 34px 34px;
             background: #fff; box-shadow: 0 6px 24px rgba(15, 23, 42, .12);
         }
-
         .doc-head { width: 100%; border-collapse: collapse; border-bottom: 3px solid #0b1220; margin-bottom: 18px; }
         .doc-head td { vertical-align: bottom; padding: 0 0 12px; }
         .brand { margin: 0 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #475569; }
@@ -64,10 +59,11 @@
         .meta { text-align: right; font-size: 12px; color: #334155; white-space: nowrap; }
         .meta div { margin-top: 2px; }
         .meta b { color: #0b1220; }
-
+        .sim-banner {
+            margin: 0 0 16px; padding: 8px 12px; border: 1px solid #f59e0b;
+            background: #fffbeb; color: #92400e; border-radius: 6px; font-size: 11.5px;
+        }
         h2 { margin: 22px 0 8px; font-size: 14px; letter-spacing: .02em; }
-
-        /* ----- Ringkasan ----- */
         .stats { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin: 0 -6px; }
         .stats td { width: 20%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; vertical-align: top; }
         .stats td.main { width: 28%; background: #f1f5f9; border-color: #94a3b8; }
@@ -75,8 +71,6 @@
         .stats .v { display: block; margin-top: 2px; font-size: 15px; font-weight: 700; }
         .stats td.main .v { font-size: 19px; }
         .stats .s { display: block; margin-top: 2px; font-size: 10px; color: #64748b; }
-
-        /* ----- Tabel ----- */
         table.data { width: 100%; border-collapse: collapse; }
         table.data th {
             padding: 7px 8px; background: #f1f5f9; border: 1px solid #cbd5e1;
@@ -94,16 +88,12 @@
         .sub { display: block; font-size: 10.5px; color: #64748b; }
         .tag { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 999px; font-size: 10px; color: #64748b; }
         .empty { padding: 18px; border: 1px dashed #cbd5e1; border-radius: 8px; text-align: center; color: #64748b; }
-
-        /* ----- Penutup ----- */
         .sign { width: 100%; margin-top: 26px; border-collapse: collapse; page-break-inside: avoid; }
         .sign td { vertical-align: top; padding: 0; }
         .note { font-size: 11px; color: #64748b; padding-right: 24px !important; }
         .sign-box { width: 190px; text-align: center; font-size: 12px; }
         .sign-space { height: 62px; }
         .sign-line { border-top: 1px solid #0b1220; padding-top: 3px; font-weight: 700; }
-
-        /* ----- Layar kecil (HP): tabel bisa digeser ke samping. Khusus layar, tidak berlaku saat cetak. ----- */
         .scroll { overflow-x: auto; }
         @media screen and (max-width: 720px) {
             .sheet { margin: 0; padding: 20px 14px 28px; box-shadow: none; }
@@ -113,10 +103,8 @@
             .stats { border-spacing: 0; margin: 0; }
             .stats td { margin-bottom: 8px; }
             .tb-print { margin-left: 0; width: 100%; text-align: center; }
-            table.data.wide { min-width: 640px; }
+            table.data.wide { min-width: 680px; }
         }
-
-        /* ----- Cetak ----- */
         @page { size: A4; margin: 14mm 12mm; }
         @media print {
             body { background: #fff; font-size: 11px; }
@@ -124,7 +112,7 @@
             .sheet { max-width: none; margin: 0; padding: 0; box-shadow: none; }
             .scroll { overflow: visible; }
             table.data.wide { min-width: 0; }
-            .doc-head, .stats td.main, table.data th, table.data tfoot td, table.data tr:nth-child(even) td {
+            .doc-head, .sim-banner, .stats td.main, table.data th, table.data tfoot td, table.data tr:nth-child(even) td {
                 -webkit-print-color-adjust: exact; print-color-adjust: exact;
             }
             h2 { page-break-after: avoid; }
@@ -133,21 +121,15 @@
 </head>
 <body>
 
-    {{-- Bilah atas: pilih periode dan cetak. Tidak ikut tercetak (class no-print). --}}
     <div class="toolbar no-print">
         <a href="{{ route('admin.premium.index') }}" class="tb-back">&larr; Kembali</a>
 
         <form action="{{ route('admin.premium.report') }}" method="GET" class="period">
-            <label>Dari
-                <input type="date" name="dari" value="{{ $from?->toDateString() }}">
-            </label>
-            <label>Sampai
-                <input type="date" name="sampai" value="{{ $to?->toDateString() }}">
-            </label>
+            <label>Dari <input type="date" name="dari" value="{{ $from?->toDateString() }}"></label>
+            <label>Sampai <input type="date" name="sampai" value="{{ $to?->toDateString() }}"></label>
             <button type="submit" class="btn">Terapkan</button>
         </form>
 
-        {{-- Pintasan periode --}}
         <div class="presets">
             Pintasan:
             @foreach ($presets as $label => $params)
@@ -163,8 +145,6 @@
     </div>
 
     <main class="sheet">
-
-        {{-- Kepala laporan --}}
         <table class="doc-head">
             <tr>
                 <td>
@@ -179,11 +159,15 @@
             </tr>
         </table>
 
-        {{-- Ringkasan --}}
+        {{-- Bagian 7 poin 6: Keterangan jelas bahwa pembayaran menggunakan QRIS simulasi --}}
+        <div class="sim-banner">
+            <strong>Keterangan Metode Pembayaran:</strong> Transaksi pada sistem ini menggunakan mekanisme <strong>QRIS Simulasi dengan verifikasi manual admin</strong>, sehingga angka pendapatan belum mencerminkan uang sungguhan.
+        </div>
+
         <table class="stats">
             <tr>
                 <td class="main">
-                    <span class="k">Total Pendapatan</span>
+                    <span class="k">Total Pendapatan Terverifikasi</span>
                     <span class="v">Rp {{ number_format($summary['revenue'], 0, ',', '.') }}</span>
                 </td>
                 <td>
@@ -209,9 +193,8 @@
 
         @if ($transactions->isEmpty())
             <h2>Rincian Transaksi</h2>
-            <div class="empty">Tidak ada transaksi pada periode ini.</div>
+            <div class="empty">Tidak ada transaksi terverifikasi pada periode ini.</div>
         @else
-            {{-- Pendapatan per paket --}}
             <h2>Pendapatan per Paket</h2>
             <table class="data">
                 <thead>
@@ -234,7 +217,6 @@
                 </tbody>
             </table>
 
-            {{-- Pendapatan per bulan --}}
             <h2>Pendapatan per Bulan</h2>
             <table class="data">
                 <thead>
@@ -255,20 +237,19 @@
                 </tbody>
             </table>
 
-            {{-- Rincian per transaksi --}}
-            <h2>Rincian Transaksi</h2>
+            <h2>Rincian Transaksi Terverifikasi</h2>
             <div class="scroll">
                 <table class="data wide">
                     <thead>
                         <tr>
                             <th class="c">No</th>
-                            <th>Tgl. Bayar</th>
+                            <th>Tgl. Verifikasi</th>
                             <th>Invoice</th>
                             <th>Member</th>
                             <th>Paket</th>
                             <th class="r">Harga</th>
                             <th>Masa Aktif</th>
-                            <th>Status</th>
+                            <th>Verifikator</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -288,13 +269,16 @@
                                     {{ $t->starts_at?->copy()->locale('id')->translatedFormat('j M Y') }}
                                     <span class="sub">s/d {{ $t->ends_at?->copy()->locale('id')->translatedFormat('j M Y') }}</span>
                                 </td>
-                                <td>{{ $t->active ? 'Aktif' : 'Berakhir' }}</td>
+                                <td>
+                                    {{ $t->verifier }}
+                                    <span class="sub">{{ $t->active ? 'Aktif' : 'Berakhir' }}</span>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="5" class="r">Total Pendapatan ({{ number_format($summary['count'], 0, ',', '.') }} transaksi)</td>
+                            <td colspan="5" class="r">Total Pendapatan Terverifikasi ({{ number_format($summary['count'], 0, ',', '.') }} transaksi)</td>
                             <td class="r">Rp {{ number_format($summary['revenue'], 0, ',', '.') }}</td>
                             <td colspan="2"></td>
                         </tr>
@@ -303,12 +287,11 @@
             </div>
         @endif
 
-        {{-- Penutup --}}
         <table class="sign">
             <tr>
                 <td class="note">
-                    Catatan: laporan hanya menghitung langganan berstatus dibayar. Periode dihitung dari tanggal
-                    pembayaran. Transaksi dari akun yang sudah dihapus tetap dihitung sebagai pendapatan.
+                    Catatan: laporan hanya menghitung langganan berstatus dibayar (paid) yang sudah diverifikasi oleh admin.
+                    Periode dihitung dari tanggal verifikasi pembayaran. Transaksi dari akun yang sudah dihapus tetap dihitung sebagai pendapatan.
                 </td>
                 <td class="sign-box">
                     Mengetahui,<br>Admin Parfum Finder

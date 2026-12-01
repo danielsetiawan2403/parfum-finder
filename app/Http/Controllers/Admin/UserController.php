@@ -3,46 +3,135 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Mail\AccountDeletedMail;
+use App\Models\EmailLog;
 use App\Models\Review;
 use App\Models\User;
+use App\Services\EmailService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 
 class UserController extends Controller
 {
-    // Daftar customer (akun admin tidak ditampilkan) + pencarian.
-    // Akun yang sudah dihapus tidak muncul (soft delete otomatis menyembunyikannya).
+    /**
+     * Daftar customer + pencarian + filter status akun (aktif, nonaktif, terhapus, semua).
+     * MR-12: Admin dapat melihat akun yang dinonaktifkan maupun yang terhapus (soft delete) untuk dipulihkan.
+     */
     public function index(Request $request)
     {
-        $q = trim((string) $request->query('q', ''));
+        $q      = trim((string) $request->query('q', ''));
+        $status = (string) $request->query('status', 'aktif');
 
-        $users = User::query()
+        if (! in_array($status, ['aktif', 'nonaktif', 'terhapus', 'semua'], true)) {
+            $status = 'aktif';
+        }
+
+        $query = match ($status) {
+            'terhapus' => User::onlyTrashed(),
+            'semua'    => User::withTrashed(),
+            default    => User::query(),
+        };
+
+        $users = $query
             ->where('role', '!=', 'admin')
-            ->when($q !== '', function ($query) use ($q) {
-                $query->where(function ($w) use ($q) {
+            ->when($status === 'aktif', fn ($builder) => $builder->where('is_active', true))
+            ->when($status === 'nonaktif', fn ($builder) => $builder->where('is_active', false))
+            ->when($q !== '', function ($builder) use ($q) {
+                $builder->where(function ($w) use ($q) {
                     $w->where('name', 'like', "%{$q}%")
                       ->orWhere('username', 'like', "%{$q}%")
                       ->orWhere('email', 'like', "%{$q}%");
                 });
             })
-            // Langganan aktif dimuat sekalian supaya status premium tidak memicu query per baris.
             ->with(['subscriptions' => fn ($s) => $s
-                ->where('status', 'paid')
+                ->verifiedPaid()
                 ->where('ends_at', '>', now())
                 ->orderByDesc('ends_at')])
             ->orderBy('id')
             ->paginate(10)
             ->withQueryString();
 
-        return view('admin.users.index', compact('users', 'q'));
+        $counts = [
+            'aktif'    => User::where('role', '!=', 'admin')->where('is_active', true)->count(),
+            'nonaktif' => User::where('role', '!=', 'admin')->where('is_active', false)->count(),
+            'terhapus' => User::onlyTrashed()->where('role', '!=', 'admin')->count(),
+        ];
+
+        return view('admin.users.index', compact('users', 'q', 'status', 'counts'));
     }
 
-    // Hapus akun customer: wajib menyertakan alasan, lalu alasan itu dikirim ke email user.
-    public function destroy(Request $request, User $user): RedirectResponse
+    /**
+     * MR-12: Nonaktifkan akun customer sementara (bisa diaktifkan kembali kapan saja).
+     */
+    public function deactivate(Request $request, User $user): RedirectResponse
+    {
+        abort_if(
+            $user->role === 'admin' || $user->is($request->user()),
+            403,
+            'Akun admin tidak bisa dinonaktifkan dari halaman ini.'
+        );
+
+        $validator = Validator::make($request->all(), [
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'reason.required' => 'Alasan penonaktifan wajib diisi.',
+            'reason.min'      => 'Alasan penonaktifan minimal 5 karakter.',
+            'reason.max'      => 'Alasan penonaktifan maksimal 500 karakter.',
+        ]);
+
+        if ($validator->fails()) {
+            return back()->with('error', $validator->errors()->first());
+        }
+
+        $user->is_active = false;
+        $user->deactivated_at = now();
+        $user->deactivation_reason = trim($validator->validated()['reason']);
+        $user->save();
+
+        return back()->with('success', "Akun \"{$user->name}\" berhasil dinonaktifkan sementara.");
+    }
+
+    /**
+     * MR-12: Aktifkan kembali akun customer yang sebelumnya dinonaktifkan sementara.
+     */
+    public function activate(Request $request, User $user): RedirectResponse
+    {
+        abort_if($user->role === 'admin', 403);
+
+        $user->is_active = true;
+        $user->deactivated_at = null;
+        $user->deactivation_reason = null;
+        $user->save();
+
+        return back()->with('success', "Akun \"{$user->name}\" berhasil diaktifkan kembali.");
+    }
+
+    /**
+     * MR-12: Pulihkan akun yang terhapus (soft delete).
+     */
+    public function restore(int $id): RedirectResponse
+    {
+        $user = User::onlyTrashed()
+            ->where('role', '!=', 'admin')
+            ->findOrFail($id);
+
+        $user->restore();
+        $user->deletion_reason = null;
+        $user->is_active = true;
+        $user->deactivated_at = null;
+        $user->deactivation_reason = null;
+        $user->save();
+
+        return redirect()->route('admin.users.index', ['status' => 'aktif'])
+            ->with('success', "Akun \"{$user->name}\" berhasil dipulihkan dan dapat login kembali.");
+    }
+
+    /**
+     * Hapus akun customer (soft delete): wajib alasan, email dikirim lewat EmailService
+     * hanya jika email user sudah terverifikasi (MR-02) dan dicatat di Log Email (MR-13).
+     */
+    public function destroy(Request $request, User $user, EmailService $emailService): RedirectResponse
     {
         abort_if(
             $user->role === 'admin' || $user->is($request->user()),
@@ -67,7 +156,7 @@ class UserController extends Controller
         $email  = $user->email;
 
         // Ulasan dan riwayat chat dihapus. Akunnya sendiri hanya ditandai terhapus (soft delete),
-        // jadi riwayat pembayaran tetap utuh dan total pendapatan tidak berubah.
+        // jadi riwayat pembayaran & pesanan tetap utuh dan total pendapatan tidak berubah.
         DB::transaction(function () use ($user, $reason) {
             Review::where('user_id', $user->id)->delete();
             $user->chatMessages()->delete();
@@ -77,30 +166,28 @@ class UserController extends Controller
             $user->delete();
         });
 
-        // Email dikirim SETELAH akun terhapus. Kalau pengiriman gagal, penghapusan tidak dibatalkan,
-        // tetapi admin diberi tahu.
-        $mailer = config('mail.default');
-        $sent   = true;
+        // MR-02 & MR-13: Kirim pemberitahuan via layanan terpusat (otomatis cek verifikasi & catat log).
+        $log = $emailService->sendAccountDeletedEmail($user, $reason);
 
-        try {
-            Mail::to($email)->send(new AccountDeletedMail($name, $reason));
-        } catch (\Throwable $e) {
-            report($e);
-            $sent = false;
-        }
-
-        if (! $sent) {
+        if ($log->status === EmailLog::STATUS_SKIPPED) {
             return redirect()->route('admin.users.index')->with(
                 'warning',
-                "Akun \"{$name}\" sudah dihapus, tetapi email ke {$email} gagal dikirim. Periksa pengaturan MAIL_* di file .env."
+                "Akun \"{$name}\" sudah dihapus. Email pemberitahuan tidak dikirim karena alamat {$email} belum terverifikasi (dicatat di Log Email)."
             );
         }
 
-        // Mode "log" hanya menulis email ke storage/logs/laravel.log, belum benar-benar terkirim.
+        if ($log->status === EmailLog::STATUS_FAILED) {
+            return redirect()->route('admin.users.index')->with(
+                'warning',
+                "Akun \"{$name}\" sudah dihapus, tetapi email ke {$email} gagal dikirim. Kegagalan dicatat di menu Log Email dan dapat dikirim ulang."
+            );
+        }
+
+        $mailer = config('mail.default');
         if (in_array($mailer, ['log', 'array'], true)) {
             return redirect()->route('admin.users.index')->with(
                 'warning',
-                "Akun \"{$name}\" sudah dihapus. Emailnya belum terkirim sungguhan karena MAIL_MAILER masih \"{$mailer}\" (isinya hanya dicatat di storage/logs/laravel.log)."
+                "Akun \"{$name}\" sudah dihapus. Email tercatat di Log Email (MAIL_MAILER masih \"{$mailer}\")."
             );
         }
 

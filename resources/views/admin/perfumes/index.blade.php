@@ -5,7 +5,7 @@
 @section('content')
     <div class="page-head">
         <h1 class="page-title">Data Parfum</h1>
-        <p class="page-sub">Tambah, ubah, atau hapus parfum yang tampil di situs.</p>
+        <p class="page-sub">Tambah, ubah, atur harga &amp; stok, atau hapus parfum yang tampil di situs.</p>
     </div>
 
     <div class="toolbar">
@@ -55,6 +55,7 @@
                             <th>Aroma</th>
                             <th>Kategori</th>
                             <th>Harga</th>
+                            <th>Stok</th>
                             <th class="col-act">Aksi</th>
                         </tr>
                     </thead>
@@ -91,13 +92,22 @@
 
                                 <td data-label="Kategori">{{ $perfume->category }}</td>
                                 <td data-label="Harga" style="white-space: nowrap;">Rp {{ number_format($perfume->price, 0, ',', '.') }}</td>
+                                <td data-label="Stok" style="white-space: nowrap;">
+                                    @if ($perfume->stock <= 0)
+                                        <span class="badge badge--warn">Habis (0)</span>
+                                    @elseif ($perfume->stock <= 5)
+                                        <span class="badge badge--warn">{{ $perfume->stock }} tersisa</span>
+                                    @else
+                                        <span class="badge badge--ok">{{ $perfume->stock }}</span>
+                                    @endif
+                                </td>
 
                                 <td class="col-act">
                                     <div class="cell-actions">
                                         <a href="{{ route('admin.perfumes.edit', $perfume) }}" class="btn btn-edit">Edit</a>
 
                                         <form action="{{ route('admin.perfumes.destroy', $perfume) }}" method="POST"
-                                              data-confirm="Parfum &quot;{{ $perfume->name }}&quot; dan semua ulasannya akan dihapus permanen."
+                                              data-confirm="Parfum &quot;{{ $perfume->name }}&quot; dan semua ulasannya akan dihapus permanen. Riwayat pesanan yang sudah ada tetap aman."
                                               data-confirm-title="Hapus parfum?">
                                             @csrf
                                             @method('DELETE')

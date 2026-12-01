@@ -5,77 +5,186 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Subscription;
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 class PremiumMemberController extends Controller
 {
-    // Riwayat langganan Premium (hanya yang sudah dibayar) + pencarian dan filter status.
+    /**
+     * Jumlah tagihan Premium yang menunggu verifikasi admin (MR-01).
+     */
+    public static function pendingVerificationCount(): int
+    {
+        return Subscription::where('status', Subscription::STATUS_WAITING)->count();
+    }
+
+    /**
+     * Riwayat & verifikasi pembayaran langganan Premium.
+     * Menampilkan yang menunggu verifikasi di paling atas agar segera ditindaklanjuti admin.
+     */
     public function index(Request $request)
     {
+        Subscription::expireOverdue();
+
         $q      = trim((string) $request->query('q', ''));
-        $status = $request->query('status', '');
+        $status = (string) $request->query('status', '');
 
         $subscriptions = Subscription::query()
-            ->with('user')
-            ->where('status', 'paid')
+            ->with(['user', 'verifier'])
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($w) use ($q) {
                     $w->where('invoice', 'like', "%{$q}%")
-                      ->orWhereHas('user', fn ($u) => $u
+                      ->orWhereHas('user', fn ($u) => $u->withTrashed()
                           ->where('name', 'like', "%{$q}%")
                           ->orWhere('username', 'like', "%{$q}%")
                           ->orWhere('email', 'like', "%{$q}%"));
                 });
             })
-            ->when($status === 'aktif', fn ($query) => $query->where('ends_at', '>', now()))
-            ->when($status === 'berakhir', fn ($query) => $query->where('ends_at', '<=', now()))
-            ->latest('starts_at')
+            ->when($status === 'menunggu', fn ($query) => $query->where('status', Subscription::STATUS_WAITING))
+            ->when($status === 'aktif', fn ($query) => $query->verifiedPaid()->where('ends_at', '>', now()))
+            ->when($status === 'berakhir', fn ($query) => $query->verifiedPaid()->where('ends_at', '<=', now()))
+            ->when($status === 'ditolak', fn ($query) => $query->where('status', Subscription::STATUS_REJECTED))
+            ->when($status === 'kedaluwarsa', fn ($query) => $query->where('status', Subscription::STATUS_EXPIRED))
+            ->when($status === 'pending', fn ($query) => $query->where('status', Subscription::STATUS_PENDING))
+            ->when($status === '', fn ($query) => $query->where('status', '!=', Subscription::STATUS_CANCELLED))
+            ->orderByRaw("CASE WHEN status = 'waiting_verification' THEN 0 ELSE 1 END")
+            ->latest('id')
             ->paginate(10)
             ->withQueryString();
 
-        $totalPendapatan = Subscription::where('status', 'paid')->sum('price');
+        $totalPendapatan = (int) Subscription::verifiedPaid()->sum('price');
         $totalAktif      = self::activeCount();
+        $totalMenunggu   = self::pendingVerificationCount();
 
-        return view('admin.premium.index', compact('subscriptions', 'q', 'status', 'totalPendapatan', 'totalAktif'));
+        return view('admin.premium.index', compact(
+            'subscriptions', 'q', 'status', 'totalPendapatan', 'totalAktif', 'totalMenunggu'
+        ));
     }
 
-    // Laporan pendapatan langganan: halaman siap cetak (Ctrl+P atau tombol Cetak, bisa disimpan sebagai PDF).
-    // Periode difilter berdasarkan tanggal pembayaran. Transaksi dari akun yang sudah dihapus tetap dihitung.
+    /**
+     * MR-01 & MR-04: Admin memverifikasi bukti pembayaran dan mengubah status menjadi paid.
+     * Jika user masih memiliki langganan aktif, masa aktif baru diperpanjang dari tanggal berakhir sebelumnya.
+     */
+    public function verify(Request $request, Subscription $subscription): RedirectResponse
+    {
+        $note = trim((string) $request->input('note', '')) ?: null;
+
+        $verified = DB::transaction(function () use ($request, $subscription, $note): ?Subscription {
+            $locked = Subscription::whereKey($subscription->id)->lockForUpdate()->first();
+
+            if (! $locked || $locked->status !== Subscription::STATUS_WAITING) {
+                return null;
+            }
+
+            $now = now();
+
+            // MR-04: Jika user masih punya langganan aktif, lanjutkan dari ends_at terakhir.
+            $existingActive = Subscription::query()
+                ->where('user_id', $locked->user_id)
+                ->where('id', '!=', $locked->id)
+                ->verifiedPaid()
+                ->where('ends_at', '>', $now)
+                ->latest('ends_at')
+                ->first();
+
+            $start = $existingActive ? $existingActive->ends_at->copy() : $now->copy();
+            $end   = $start->copy()->addMonths((int) $locked->months);
+
+            $locked->update([
+                'status'            => Subscription::STATUS_PAID,
+                'paid_at'           => $now,
+                'starts_at'         => $start,
+                'ends_at'           => $end,
+                'verified_by'       => $request->user()->id,
+                'verified_at'       => $now,
+                'verification_note' => $note,
+            ]);
+
+            return $locked;
+        });
+
+        if (! $verified) {
+            return back()->with('warning', 'Tagihan ini tidak sedang menunggu verifikasi.');
+        }
+
+        return back()->with(
+            'success',
+            "Pembayaran {$verified->invoice} berhasil diverifikasi (Paid). Premium aktif hingga "
+            . $verified->ends_at->locale('id')->translatedFormat('j M Y') . '.'
+        );
+    }
+
+    /**
+     * MR-01: Admin menolak bukti pembayaran dengan alasan tercatat.
+     */
+    public function reject(Request $request, Subscription $subscription): RedirectResponse
+    {
+        if ($subscription->status !== Subscription::STATUS_WAITING) {
+            return back()->with('warning', 'Tagihan ini tidak sedang menunggu verifikasi.');
+        }
+
+        $validator = Validator::make($request->all(), [
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'reason.required' => 'Alasan penolakan wajib diisi.',
+            'reason.min'      => 'Alasan penolakan minimal 5 karakter.',
+            'reason.max'      => 'Alasan penolakan maksimal 500 karakter.',
+        ]);
+
+        if ($validator->fails()) {
+            return back()->with('error', $validator->errors()->first());
+        }
+
+        $subscription->update([
+            'status'            => Subscription::STATUS_REJECTED,
+            'verified_by'       => $request->user()->id,
+            'verified_at'       => now(),
+            'verification_note' => trim($validator->validated()['reason']),
+        ]);
+
+        return back()->with('success', "Pembayaran {$subscription->invoice} ditolak dan dicatat.");
+    }
+
+    /**
+     * Laporan pendapatan langganan: HANYA menghitung transaksi paid yang sudah diverifikasi (MR-01).
+     */
     public function report(Request $request)
     {
         $from = $this->parseDate($request->query('dari'));
         $to   = $this->parseDate($request->query('sampai'));
 
-        // Kalau terbalik, tukar saja.
         if ($from && $to && $to->lt($from)) {
             [$from, $to] = [$to, $from];
         }
 
         $paid = Subscription::query()
-            ->with('user')
-            ->where('status', 'paid')
+            ->with(['user', 'verifier'])
+            ->verifiedPaid()
             ->when($from, fn ($q) => $q->where('paid_at', '>=', $from->copy()->startOfDay()))
             ->when($to, fn ($q) => $q->where('paid_at', '<=', $to->copy()->endOfDay()))
             ->orderBy('paid_at')
             ->orderBy('id')
             ->get();
 
-        // Data per transaksi, sudah dirapikan supaya tampilan tinggal menampilkan.
         $transactions = $paid->map(function (Subscription $s) {
             return (object) [
-                'user_id'   => $s->user_id,
-                'paid_at'   => $s->paid_at ?? $s->starts_at ?? $s->created_at,
-                'invoice'   => $s->invoice,
-                'name'      => $s->user?->name ?? '(akun tidak ditemukan)',
-                'username'  => $s->user?->username,
-                'deleted'   => (bool) $s->user?->trashed(),
-                'label'     => $s->label,
-                'months'    => (int) $s->months,
-                'price'     => (int) $s->price,
-                'starts_at' => $s->starts_at,
-                'ends_at'   => $s->ends_at,
-                'active'    => $s->ends_at && $s->ends_at->isFuture(),
+                'user_id'     => $s->user_id,
+                'paid_at'     => $s->paid_at ?? $s->starts_at ?? $s->created_at,
+                'invoice'     => $s->invoice,
+                'name'        => $s->user?->name ?? '(akun tidak ditemukan)',
+                'username'    => $s->user?->username,
+                'deleted'     => (bool) $s->user?->trashed(),
+                'label'       => $s->label,
+                'months'      => (int) $s->months,
+                'price'       => (int) $s->price,
+                'starts_at'   => $s->starts_at,
+                'ends_at'     => $s->ends_at,
+                'active'      => $s->ends_at && $s->ends_at->isFuture(),
+                'verifier'    => $s->verifier?->name ?? 'Sistem',
+                'verified_at' => $s->verified_at,
             ];
         });
 
@@ -87,10 +196,9 @@ class PremiumMemberController extends Controller
             'count'     => $count,
             'members'   => $transactions->pluck('user_id')->unique()->count(),
             'average'   => $count > 0 ? (int) round($revenue / $count) : 0,
-            'activeNow' => self::activeCount(), // kondisi saat laporan dicetak, bukan per periode
+            'activeNow' => self::activeCount(),
         ];
 
-        // Pendapatan per paket (urut dari paket terpendek).
         $byPlan = $transactions
             ->groupBy('label')
             ->map(fn ($group, $label) => (object) [
@@ -102,7 +210,6 @@ class PremiumMemberController extends Controller
             ->sortBy('months')
             ->values();
 
-        // Pendapatan per bulan (urut kronologis, karena data sudah diurutkan menurut tanggal bayar).
         $byMonth = $transactions
             ->groupBy(fn ($t) => $t->paid_at->format('Y-m'))
             ->map(fn ($group, $ym) => (object) [
@@ -121,7 +228,6 @@ class PremiumMemberController extends Controller
             default      => 'Semua periode',
         };
 
-        // Pintasan periode untuk tombol cepat di atas laporan.
         $now     = now();
         $lastMon = $now->copy()->subMonthNoOverflow();
         $presets = [
@@ -154,18 +260,18 @@ class PremiumMemberController extends Controller
         ]);
     }
 
-    // Jumlah user dengan langganan aktif (dipakai juga di dashboard).
-    // Akun yang sudah dihapus tidak dihitung sebagai member aktif.
+    /**
+     * Jumlah user dengan langganan aktif terverifikasi (dipakai juga di dashboard).
+     */
     public static function activeCount(): int
     {
-        return Subscription::where('status', 'paid')
+        return Subscription::verifiedPaid()
             ->where('ends_at', '>', now())
             ->whereIn('user_id', User::query()->select('id'))
             ->distinct('user_id')
             ->count('user_id');
     }
 
-    // Terima tanggal format Y-m-d yang valid; selain itu dianggap kosong.
     private function parseDate(?string $value): ?Carbon
     {
         if (! $value) {
@@ -178,7 +284,6 @@ class PremiumMemberController extends Controller
             return null;
         }
 
-        // Tolak tanggal yang tidak ada di kalender (misalnya 2026-02-31).
         if (! $date || $date->format('Y-m-d') !== $value) {
             return null;
         }

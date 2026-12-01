@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Tambahkan ke model User: `use HasPremium;`
- * Premium = admin, atau punya langganan berstatus paid yang belum kedaluwarsa.
+ * Premium = admin, atau punya langganan berstatus paid yang sudah diverifikasi admin dan belum kedaluwarsa.
  */
 trait HasPremium
 {
@@ -38,7 +38,7 @@ trait HasPremium
     {
         if (! $this->activeSubscriptionLoaded) {
             $this->activeSubscriptionCache = $this->subscriptions()
-                ->where('status', 'paid')
+                ->verifiedPaid()
                 ->where('ends_at', '>', now())
                 ->latest('ends_at')
                 ->first();
@@ -49,8 +49,31 @@ trait HasPremium
         return $this->activeSubscriptionCache;
     }
 
+    public function clearPremiumCache(): void
+    {
+        $this->activeSubscriptionLoaded = false;
+        $this->activeSubscriptionCache = null;
+    }
+
     public function isPremium(): bool
     {
         return $this->role === 'admin' || $this->activeSubscription() !== null;
+    }
+
+    /**
+     * Cek apakah langganan aktif akan berakhir dalam $days hari ke depan.
+     */
+    public function isPremiumExpiringSoon(int $days = 7): bool
+    {
+        if ($this->role === 'admin') {
+            return false;
+        }
+
+        $active = $this->activeSubscription();
+
+        return $active !== null
+            && $active->ends_at !== null
+            && $active->ends_at->isFuture()
+            && $active->ends_at->lte(now()->addDays($days));
     }
 }

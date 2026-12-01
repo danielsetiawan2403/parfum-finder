@@ -4,13 +4,20 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ChatMessage;
+use App\Models\EmailLog;
 use App\Models\User;
+use App\Services\EmailService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ChatController extends Controller
 {
+    // Batas waktu dianggap "tidak sedang membuka aplikasi" (menit) untuk MR-14.
+    public const INACTIVE_MINUTES = 5;
+    // Jeda minimal antar email notifikasi chat ke user yang sama (menit) agar tidak spam.
+    public const EMAIL_COOLDOWN_MINUTES = 15;
+
     // Jumlah percakapan yang pesan terakhirnya dari user (belum dibalas admin).
     public static function pendingCount(): int
     {
@@ -25,7 +32,6 @@ class ChatController extends Controller
     }
 
     // Daftar user yang pernah chat (tanpa isi pesan). Yang perlu dibalas tampil paling atas.
-    // Dipanggil juga oleh JavaScript tiap beberapa detik (AJAX), jadi hanya bagian daftarnya yang dikirim.
     public function index(Request $request)
     {
         $users = $this->conversations();
@@ -47,7 +53,7 @@ class ChatController extends Controller
         return view('admin.chats.show', compact('user', 'messages'));
     }
 
-    // Dipanggil JavaScript tiap beberapa detik: kirim pesan yang id-nya lebih besar dari ?after=.
+    // Dipanggil JavaScript dengan jeda dinamis: kirim pesan yang id-nya lebih besar dari ?after=.
     public function poll(Request $request, User $user): JsonResponse
     {
         $after = max(0, (int) $request->query('after', 0));
@@ -63,8 +69,11 @@ class ChatController extends Controller
         ]);
     }
 
-    // Balas user. Dari JavaScript (AJAX) jawabannya JSON, dari form biasa tetap redirect.
-    public function reply(Request $request, User $user)
+    /**
+     * Balas user + MR-14: kirim email pemberitahuan jika user tidak sedang membuka aplikasi
+     * (dan email user sudah terverifikasi).
+     */
+    public function reply(Request $request, User $user, EmailService $emailService)
     {
         $data = $request->validate([
             'body' => ['required', 'string', 'max:1000'],
@@ -73,10 +82,15 @@ class ChatController extends Controller
             'body.max'      => 'Balasan maksimal 1000 karakter.',
         ]);
 
+        $body = trim($data['body']);
+
         $message = $user->chatMessages()->create([
             'sender' => 'admin',
-            'body'   => trim($data['body']),
+            'body'   => $body,
         ]);
+
+        // MR-14: Kirim notifikasi email jika user sedang tidak aktif di aplikasi.
+        $this->notifyOfflineUserByEmail($user, $body, $emailService);
 
         if ($request->expectsJson()) {
             return response()->json(['message' => $this->format($message)], 201);
@@ -86,18 +100,38 @@ class ChatController extends Controller
             ->with('success', "Balasan terkirim ke {$user->name}.");
     }
 
-    // Satu baris per user yang pernah chat, sudah terurut: yang perlu dibalas paling atas.
-    // Memakai dua query ringkas (bukan memuat semua pesan) karena daftar ini diambil berulang oleh JavaScript.
+    private function notifyOfflineUserByEmail(User $user, string $body, EmailService $emailService): void
+    {
+        $isOffline = $user->last_seen_at === null
+            || $user->last_seen_at->lt(now()->subMinutes(self::INACTIVE_MINUTES));
+
+        if (! $isOffline) {
+            return;
+        }
+
+        $cooldownPassed = $user->last_chat_email_notified_at === null
+            || $user->last_chat_email_notified_at->lt(now()->subMinutes(self::EMAIL_COOLDOWN_MINUTES));
+
+        if (! $cooldownPassed) {
+            return;
+        }
+
+        $log = $emailService->sendChatReplyNotification($user, $body);
+
+        if ($log->status === EmailLog::STATUS_SENT) {
+            $user->last_chat_email_notified_at = now();
+            $user->save();
+        }
+    }
+
     private function conversations()
     {
-        // Pesan terakhir tiap user.
         $last = ChatMessage::query()
             ->selectRaw('user_id, MAX(created_at) AS last_at')
             ->groupBy('user_id')
             ->get()
             ->keyBy('user_id');
 
-        // Jumlah pesan user yang belum dibalas = pesan user setelah balasan admin terakhir.
         $unread = ChatMessage::query()
             ->where('sender', 'user')
             ->whereRaw("id > COALESCE((SELECT MAX(m.id) FROM chat_messages m WHERE m.user_id = chat_messages.user_id AND m.sender = 'admin'), 0)")
@@ -125,7 +159,6 @@ class ChatController extends Controller
             ->values();
     }
 
-    // Bentuk pesan yang dikirim ke JavaScript.
     private function format(ChatMessage $message): array
     {
         return [

@@ -41,7 +41,7 @@
 @endsection
 
 @push('scripts')
-    <script src="{{ asset('js/live-chat.js') }}?v=1"></script>
+    <script src="{{ asset('js/live-chat.js') }}?v=2"></script>
     <script>
         (function () {
             var box = document.getElementById('thread');
@@ -51,7 +51,6 @@
 
             var userName = @json($user->name);
 
-            // Membuat satu pesan dengan tampilan yang sama seperti yang dibuat Blade di atas.
             function render(m) {
                 var fromUser = m.sender === 'user';
 
@@ -79,13 +78,15 @@
                 box: box,
                 pollUrl: @json(route('admin.chats.poll', $user)),
                 lastId: {{ (int) ($messages->last()->id ?? 0) }},
+                minInterval: 5000,
+                maxInterval: 30000,
                 render: render
             });
 
-            // Balasan yang baru dikirim langsung tampil tanpa menunggu polling berikutnya.
             LiveChat.bindForm(form, {
                 onMessage: function (m) { live.add([m]); box.scrollTop = box.scrollHeight; },
-                onError: showError
+                onError: showError,
+                onActivity: live.notifyActivity
             });
         })();
     </script>

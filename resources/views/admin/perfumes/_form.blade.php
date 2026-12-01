@@ -39,6 +39,26 @@
             </div>
         </div>
 
+        {{-- MR-09: Pengelolaan stok parfum + catatan perubahan stok --}}
+        <div class="form-row">
+            <div class="field">
+                <label for="stock">Stok tersedia</label>
+                <input type="number" id="stock" name="stock" value="{{ old('stock', $perfume->stock ?? 15) }}"
+                       min="0" step="1" inputmode="numeric" placeholder="15" required
+                       class="@error('stock') is-invalid @enderror">
+                <p class="hint">Setiap perubahan stok otomatis dicatat di riwayat stok beserta nama admin &amp; waktunya.</p>
+                @error('stock') <p class="field-error">{{ $message }}</p> @enderror
+            </div>
+
+            <div class="field">
+                <label for="stock_note">Catatan perubahan stok (opsional)</label>
+                <input type="text" id="stock_note" name="stock_note" value="{{ old('stock_note') }}" maxlength="255"
+                       placeholder="Contoh: Restock supplier batch Oktober"
+                       class="@error('stock_note') is-invalid @enderror">
+                @error('stock_note') <p class="field-error">{{ $message }}</p> @enderror
+            </div>
+        </div>
+
         <fieldset class="form-section">
             <legend>Aroma (notes)</legend>
 
@@ -107,7 +127,6 @@
 @push('scripts')
     <script>
         (function () {
-            // Pratinjau foto yang dipilih
             var input = document.getElementById('image');
             var preview = document.getElementById('photoPreview');
             var nameEl = document.getElementById('photoName');
@@ -140,7 +159,6 @@
                 img.src = URL.createObjectURL(file);
             });
 
-            // Harga dalam format rupiah di bawah kolom
             var price = document.getElementById('price');
             var hint = document.getElementById('priceHint');
 

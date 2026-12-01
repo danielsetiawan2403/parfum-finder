@@ -10,7 +10,6 @@
     $premiumFlow  = request()->routeIs('premium', 'premium.*');
 
     // Menu hamburger hanya dipakai kalau item-nya banyak.
-    // Tamu (hanya tombol Login) dan halaman Premium (hanya Logout) cukup satu tombol di kanan.
     $collapsible  = $authUser && ! $premiumFlow;
 
     // Lonceng notifikasi chat: hanya untuk user premium biasa (bukan admin, bukan alur Premium)
@@ -21,6 +20,11 @@
     $chatNotifs = $showBell
         ? $authUser->chatMessages()->where('sender', 'admin')->latest('id')->limit(5)->get()
         : collect();
+
+    // MR-07: Jumlah item di keranjang belanja untuk customer non-admin
+    $cartCount = ($authUser && ! $isAdmin && ! $premiumFlow)
+        ? $authUser->cartItemCount()
+        : 0;
 @endphp
 
 <header class="bg-pf-red">
@@ -69,59 +73,72 @@
                         @if ($premiumFlow)
                             {{-- Di alur Premium: hanya Logout --}}
                         @elseif ($isAdmin)
-                            {{-- Admin: tidak ada menu Chat dan tidak ada tombol Upgrade.
-                                 Cabang ini HARUS sebelum $isPremium, karena admin juga dianggap premium. --}}
-                        @elseif ($isPremium)
-                            {{-- User premium: menu Chat --}}
-                            <a href="{{ route('chat.index') }}" class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold">💬 Chat</a>
-
-                            {{-- Lonceng notifikasi: klik membuka daftar notifikasi (dropdown).
-                                 Titik merah muncul jika ada balasan admin yang belum dibaca.
-                                 Klik salah satu notifikasi mengarahkan ke room Chat Konsultasi. --}}
-                            <div class="dropdown pf-notif">
-                                <button type="button"
-                                        class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold pf-bell"
-                                        data-bs-toggle="dropdown" aria-expanded="false"
-                                        aria-label="{{ $hasUnreadChat ? 'Notifikasi: ada balasan baru dari admin' : 'Notifikasi' }}">
-                                    🔔
-                                    @if ($hasUnreadChat)
-                                        <span class="pf-bell-dot" aria-hidden="true"></span>
-                                    @endif
-                                </button>
-
-                                <div class="dropdown-menu dropdown-menu-dark dropdown-menu-end pf-notif-menu shadow">
-                                    <h6 class="dropdown-header fw-bold">Notifikasi</h6>
-
-                                    @forelse ($chatNotifs as $notif)
-                                        @php $unread = is_null($notif->read_at); @endphp
-                                        <a href="{{ route('chat.index') }}" class="dropdown-item pf-notif-item {{ $unread ? '' : 'opacity-50' }}">
-                                            <div class="d-flex align-items-start gap-2">
-                                                <span class="fs-5 lh-1">💬</span>
-                                                <div class="flex-grow-1 min-w-0">
-                                                    <div class="pf-xs {{ $unread ? 'fw-bold' : '' }}">Admin membalas pesanmu</div>
-                                                    <div class="pf-xs text-white-50 text-truncate">{{ \Illuminate\Support\Str::limit($notif->body, 60) }}</div>
-                                                    <div class="text-white-50" style="font-size: .65rem;">{{ $notif->created_at->locale('id')->diffForHumans() }}</div>
-                                                </div>
-                                                @if ($unread)
-                                                    <span class="pf-notif-new" aria-label="Belum dibaca"></span>
-                                                @endif
-                                            </div>
-                                        </a>
-                                    @empty
-                                        <div class="dropdown-item-text pf-xs text-white-50 py-3 text-center">Belum ada notifikasi.</div>
-                                    @endforelse
-                                </div>
-                            </div>
-
-                            {{-- Badge masa aktif premium --}}
-                            @if ($premiumUntil)
-                                <a href="{{ route('premium') }}" class="btn btn-light btn-sm rounded-pill pf-xs fw-semibold">
-                                    👑 Premium s/d {{ $premiumUntil->locale('id')->translatedFormat('j M Y') }}
-                                </a>
-                            @endif
+                            {{-- Admin: tidak ada menu belanja/chat user. --}}
+                            <a href="{{ route('profile.edit') }}" class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold">👤 Profil</a>
                         @else
-                            {{-- User biasa: tombol upgrade --}}
-                            <a href="{{ route('premium') }}" class="btn btn-pf btn-sm rounded-pill pf-xs fw-semibold">Upgrade Premium</a>
+                            {{-- MR-07 & MR-10: Menu Keranjang dan Riwayat Pesanan untuk semua customer --}}
+                            <a href="{{ route('cart.index') }}" class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold">
+                                🛒 Keranjang
+                                @if ($cartCount > 0)
+                                    <span class="badge text-bg-danger rounded-pill ms-1">{{ $cartCount }}</span>
+                                @endif
+                            </a>
+
+                            <a href="{{ route('orders.index') }}" class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold">📦 Pesanan</a>
+
+                            @if ($isPremium)
+                                {{-- User premium: menu Chat --}}
+                                <a href="{{ route('chat.index') }}" class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold">💬 Chat</a>
+
+                                {{-- Lonceng notifikasi chat --}}
+                                <div class="dropdown pf-notif">
+                                    <button type="button"
+                                            class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold pf-bell"
+                                            data-bs-toggle="dropdown" aria-expanded="false"
+                                            aria-label="{{ $hasUnreadChat ? 'Notifikasi: ada balasan baru dari admin' : 'Notifikasi' }}">
+                                        🔔
+                                        @if ($hasUnreadChat)
+                                            <span class="pf-bell-dot" aria-hidden="true"></span>
+                                        @endif
+                                    </button>
+
+                                    <div class="dropdown-menu dropdown-menu-dark dropdown-menu-end pf-notif-menu shadow">
+                                        <h6 class="dropdown-header fw-bold">Notifikasi</h6>
+
+                                        @forelse ($chatNotifs as $notif)
+                                            @php $unread = is_null($notif->read_at); @endphp
+                                            <a href="{{ route('chat.index') }}" class="dropdown-item pf-notif-item {{ $unread ? '' : 'opacity-50' }}">
+                                                <div class="d-flex align-items-start gap-2">
+                                                    <span class="fs-5 lh-1">💬</span>
+                                                    <div class="flex-grow-1 min-w-0">
+                                                        <div class="pf-xs {{ $unread ? 'fw-bold' : '' }}">Admin membalas pesanmu</div>
+                                                        <div class="pf-xs text-white-50 text-truncate">{{ \Illuminate\Support\Str::limit($notif->body, 60) }}</div>
+                                                        <div class="text-white-50" style="font-size: .65rem;">{{ $notif->created_at->locale('id')->diffForHumans() }}</div>
+                                                    </div>
+                                                    @if ($unread)
+                                                        <span class="pf-notif-new" aria-label="Belum dibaca"></span>
+                                                    @endif
+                                                </div>
+                                            </a>
+                                        @empty
+                                            <div class="dropdown-item-text pf-xs text-white-50 py-3 text-center">Belum ada notifikasi.</div>
+                                        @endforelse
+                                    </div>
+                                </div>
+
+                                {{-- Badge masa aktif premium --}}
+                                @if ($premiumUntil)
+                                    <a href="{{ route('premium') }}" class="btn btn-light btn-sm rounded-pill pf-xs fw-semibold">
+                                        👑 Premium s/d {{ $premiumUntil->locale('id')->translatedFormat('j M Y') }}
+                                    </a>
+                                @endif
+                            @else
+                                {{-- User biasa: tombol upgrade --}}
+                                <a href="{{ route('premium') }}" class="btn btn-pf btn-sm rounded-pill pf-xs fw-semibold">Upgrade Premium</a>
+                            @endif
+
+                            {{-- MR-11: Profil & ubah password --}}
+                            <a href="{{ route('profile.edit') }}" class="btn btn-pf-gray btn-sm rounded-pill pf-xs fw-semibold">👤 Profil</a>
                         @endif
 
                         {{-- Tombol logout --}}

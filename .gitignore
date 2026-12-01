@@ -19,7 +19,11 @@
 /public/hot
 /public/storage
 /storage/*.key
+/storage/app/backups/*
+!/storage/app/backups/.gitkeep
 /storage/pail
+/public/images/bukti-pembayaran/*
+!/public/images/bukti-pembayaran/.gitkeep
 /vendor
 _ide_helper.php
 Homestead.json
