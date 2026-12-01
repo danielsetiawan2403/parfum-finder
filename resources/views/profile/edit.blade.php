@@ -4,7 +4,7 @@
 
 @section('content')
     <section class="bg-black text-center px-3 py-4">
-        <h1 class="fw-bold fs-3 m-0">Profil & Keamanan Akun</h1>
+        <h1 class="fw-bold fs-3 m-0">Profil &amp; Keamanan Akun</h1>
         <p class="pf-xs text-white-50 mt-1 mb-0">Kelola data akun dan perbarui password kamu.</p>
     </section>
 
@@ -17,33 +17,6 @@
             @if (session('warning'))
                 <div role="alert" class="alert alert-warning small">{{ session('warning') }}</div>
             @endif
-
-            {{-- Status verifikasi email (MR-02) --}}
-            <div class="bg-pf-card rounded-3 p-3 p-md-4 mb-3">
-                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                    <div>
-                        <h2 class="fs-6 fw-bold text-pf-red mb-1">Status Verifikasi Email</h2>
-                        @if ($user->hasVerifiedEmail())
-                            <p class="pf-xs text-white-50 mb-0">
-                                <span class="badge text-bg-success me-1">Terverifikasi</span>
-                                Email <strong>{{ $user->email }}</strong> diverifikasi pada {{ $user->email_verified_at->locale('id')->translatedFormat('j M Y, H:i') }}.
-                            </p>
-                        @else
-                            <p class="pf-xs text-white-50 mb-0">
-                                <span class="badge text-bg-warning me-1">Belum terverifikasi</span>
-                                Email <strong>{{ $user->email }}</strong> belum diverifikasi. Pemberitahuan resmi dari admin tidak akan dikirim sebelum email terverifikasi.
-                            </p>
-                        @endif
-                    </div>
-
-                    @if (! $user->hasVerifiedEmail())
-                        <form action="{{ route('verification.send') }}" method="POST" class="m-0">
-                            @csrf
-                            <button type="submit" class="btn btn-pf-red btn-sm rounded-pill pf-xs fw-semibold">Kirim Ulang Verifikasi</button>
-                        </form>
-                    @endif
-                </div>
-            </div>
 
             <div class="row g-3">
                 {{-- Form Ubah Profil (MR-11) --}}
@@ -73,7 +46,7 @@
                                 <label for="email" class="form-label pf-xs fw-semibold">Email</label>
                                 <input id="email" name="email" type="email" value="{{ old('email', $user->email) }}"
                                        class="form-control form-control-sm" required>
-                                <div class="text-white-50 mt-1" style="font-size: .68rem;">Jika email diubah, kamu perlu memverifikasi alamat email baru.</div>
+                                <div class="text-white-50 mt-1" style="font-size: .68rem;">Jika email diubah, kamu akan diminta memverifikasi email baru sebelum login kembali.</div>
                                 @error('email') <div class="pf-error">{{ $message }}</div> @enderror
                             </div>
 

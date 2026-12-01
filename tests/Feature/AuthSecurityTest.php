@@ -18,30 +18,67 @@ class AuthSecurityTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_mr02_registration_sends_verification_email_and_signed_link_verifies_account(): void
+    public function test_mr02_registration_redirects_to_verification_form_and_completing_verification_goes_to_login(): void
     {
         Mail::fake();
 
+        // Setelah register TIDAK langsung login ke dashboard, melainkan ke form verifikasi email.
         $this->post('/register', [
             'name'                  => 'Budi Santoso',
             'username'              => 'budisantoso',
             'email'                 => 'budi@example.com',
             'password'              => 'password123',
             'password_confirmation' => 'password123',
-        ])->assertRedirect(route('perfumes.index'));
+        ])->assertRedirect(route('verification.form'));
+
+        $this->assertGuest();
 
         $user = User::where('email', 'budi@example.com')->firstOrFail();
         $this->assertFalse($user->hasVerifiedEmail());
 
-        Mail::assertSent(VerifyEmailMail::class, fn ($m) => $m->hasTo('budi@example.com'));
+        $capturedCode = null;
+        Mail::assertSent(VerifyEmailMail::class, function (VerifyEmailMail $mail) use (&$capturedCode) {
+            $capturedCode = $mail->verificationCode;
+
+            return $mail->hasTo('budi@example.com');
+        });
+        $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $capturedCode);
+
+        // Login sebelum verifikasi ditolak dan diarahkan ke form verifikasi.
+        $this->post('/login', [
+            'username' => 'budisantoso',
+            'password' => 'password123',
+        ])->assertRedirect(route('verification.form'));
+        $this->assertGuest();
+
+        // Verifikasi lewat form kode 6 digit -> selesai diarahkan ke halaman login.
+        $this->post(route('verification.code'), [
+            'email' => 'budi@example.com',
+            'code'  => $capturedCode,
+        ])->assertRedirect(route('login'));
+
+        $this->assertTrue($user->fresh()->hasVerifiedEmail());
+
+        // Sekarang login berhasil masuk ke dashboard.
+        $this->post('/login', [
+            'username' => 'budisantoso',
+            'password' => 'password123',
+        ])->assertRedirect(route('perfumes.index'));
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_mr02_signed_verification_link_also_verifies_and_redirects_to_login(): void
+    {
+        $user = User::factory()->unverified()->create(['email' => 'linkuser@example.com']);
 
         $url = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), [
             'id'   => $user->id,
             'hash' => sha1($user->getEmailForVerification()),
         ]);
 
-        $this->actingAs($user)->get($url)->assertRedirect(route('perfumes.index'));
+        $this->get($url)->assertRedirect(route('login'));
         $this->assertTrue($user->fresh()->hasVerifiedEmail());
+        $this->assertGuest();
     }
 
     public function test_mr02_unverified_account_cannot_receive_admin_deletion_email(): void
@@ -156,22 +193,20 @@ class AuthSecurityTest extends TestCase
 
         $user = User::factory()->create(['password' => 'oldpassword']);
 
+        // Ubah nama & username (email tetap): tetap di halaman profil.
         $this->actingAs($user)
             ->put(route('profile.update'), [
                 'name'     => 'Nama Baru',
                 'username' => 'userbaru123',
-                'email'    => 'emailbaru@example.com',
+                'email'    => $user->email,
             ])
             ->assertRedirect(route('profile.edit'));
 
         $user->refresh();
         $this->assertSame('Nama Baru', $user->name);
         $this->assertSame('userbaru123', $user->username);
-        $this->assertSame('emailbaru@example.com', $user->email);
-        // Mengubah email mereset status verifikasi & mengirim tautan baru.
-        $this->assertFalse($user->hasVerifiedEmail());
-        Mail::assertSent(VerifyEmailMail::class, fn ($m) => $m->hasTo('emailbaru@example.com'));
 
+        // Ubah password
         $this->actingAs($user)
             ->put(route('profile.password'), [
                 'current_password'      => 'oldpassword',
@@ -181,6 +216,21 @@ class AuthSecurityTest extends TestCase
             ->assertRedirect(route('profile.edit'));
 
         $this->assertTrue(Hash::check('newsecret123', $user->fresh()->password));
+
+        // Ubah email: reset verifikasi, kirim kode baru, logout, dan arahkan ke form verifikasi.
+        $this->actingAs($user)
+            ->put(route('profile.update'), [
+                'name'     => 'Nama Baru',
+                'username' => 'userbaru123',
+                'email'    => 'emailbaru@example.com',
+            ])
+            ->assertRedirect(route('verification.form'));
+
+        $user->refresh();
+        $this->assertSame('emailbaru@example.com', $user->email);
+        $this->assertFalse($user->hasVerifiedEmail());
+        $this->assertGuest();
+        Mail::assertSent(VerifyEmailMail::class, fn ($m) => $m->hasTo('emailbaru@example.com'));
     }
 
     public function test_mr12_admin_can_deactivate_activate_and_restore_soft_deleted_user(): void

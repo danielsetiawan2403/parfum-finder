@@ -15,7 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable(['name', 'username', 'email', 'password', 'role'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'email_verification_code'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -83,12 +83,13 @@ class User extends Authenticatable implements MustVerifyEmail
     protected function casts(): array
     {
         return [
-            'email_verified_at'           => 'datetime',
-            'password'                    => 'hashed',
-            'is_active'                   => 'boolean',
-            'deactivated_at'              => 'datetime',
-            'last_seen_at'                => 'datetime',
-            'last_chat_email_notified_at' => 'datetime',
+            'email_verified_at'             => 'datetime',
+            'email_verification_expires_at' => 'datetime',
+            'password'                      => 'hashed',
+            'is_active'                     => 'boolean',
+            'deactivated_at'                => 'datetime',
+            'last_seen_at'                  => 'datetime',
+            'last_chat_email_notified_at'   => 'datetime',
         ];
     }
 }

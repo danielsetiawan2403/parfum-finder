@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\EmailService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -22,7 +23,7 @@ class ProfileController extends Controller
 
     /**
      * MR-11: Simpan perubahan nama, username, dan email.
-     * Jika email berubah, status verifikasi direset dan tautan verifikasi baru dikirim.
+     * Jika email diubah (oleh non-admin), kirim kode verifikasi baru dan arahkan ke form verifikasi.
      */
     public function update(Request $request, EmailService $emailService): RedirectResponse
     {
@@ -56,17 +57,22 @@ class ProfileController extends Controller
         $user->username = trim($data['username']);
         $user->email = $newEmail;
 
-        if ($emailChanged) {
+        if ($emailChanged && ! $user->isAdmin()) {
             $user->email_verified_at = null;
         }
 
         $user->save();
 
-        if ($emailChanged) {
+        if ($emailChanged && ! $user->isAdmin()) {
             $emailService->sendVerificationEmail($user);
 
-            return redirect()->route('profile.edit')
-                ->with('success', 'Profil diperbarui. Karena email berubah, tautan verifikasi baru telah dikirim ke ' . $user->email . '.');
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $request->session()->put('pending_verification_email', $user->email);
+
+            return redirect()->route('verification.form')
+                ->with('success', 'Email berhasil diubah. Masukkan kode verifikasi yang dikirim ke ' . $user->email . ' lalu login kembali.');
         }
 
         return redirect()->route('profile.edit')

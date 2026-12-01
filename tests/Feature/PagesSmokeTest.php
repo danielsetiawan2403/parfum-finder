@@ -31,6 +31,7 @@ class PagesSmokeTest extends TestCase
         $this->get(route('perfumes.show', $perfume))->assertOk()->assertSee('Beli Parfum');
         $this->get(route('login'))->assertOk()->assertSee('Lupa password?');
         $this->get(route('register'))->assertOk();
+        $this->get(route('verification.form'))->assertOk()->assertSee('Verifikasi Email');
         $this->get(route('password.request'))->assertOk();
         $this->get(route('password.reset', ['token' => 'sampletoken', 'email' => $customer->email]))->assertOk();
 
@@ -43,7 +44,9 @@ class PagesSmokeTest extends TestCase
         $this->actingAs($customer)->get(route('cart.index'))->assertOk();
         $this->actingAs($customer)->get(route('orders.index'))->assertOk();
         $this->actingAs($customer)->get(route('premium'))->assertOk();
-        $this->actingAs($customer)->get(route('profile.edit'))->assertOk();
+        $this->actingAs($customer)->get(route('profile.edit'))
+            ->assertOk()
+            ->assertDontSee('Status Verifikasi Email');
         $this->actingAs($customer)->get(route('checkout.buy-now', [$perfume, 'quantity' => 1]))->assertOk();
 
         // Create pending subscription & order to render payment + detail views

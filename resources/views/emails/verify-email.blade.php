@@ -20,18 +20,26 @@
                         <td style="padding:24px; font-size:15px;">
                             <h1 style="margin:0 0 14px; font-size:20px; color:#111827;">Verifikasi Email Kamu</h1>
                             <p style="margin:0 0 12px;">Halo {{ $recipientName }},</p>
-                            <p style="margin:0 0 16px;">
-                                Terima kasih telah mendaftar di Parfum Finder. Klik tombol di bawah ini untuk memverifikasi alamat email kamu agar bisa menerima pemberitahuan resmi dari sistem.
+                            <p style="margin:0 0 14px;">
+                                Terima kasih telah mendaftar di Parfum Finder. Masukkan kode verifikasi 6 digit berikut pada halaman verifikasi di aplikasi:
                             </p>
-                            <p style="margin:20px 0; text-align:center;">
+                            <div style="margin:18px 0; padding:16px; background:#fff3f3; border:1px dashed #dc3545; border-radius:8px; text-align:center;">
+                                <div style="font-size:12px; color:#6b7280; margin-bottom:4px;">KODE VERIFIKASI</div>
+                                <div style="font-size:32px; font-weight:bold; letter-spacing:8px; color:#dc3545; font-family:Consolas, monospace;">
+                                    {{ $verificationCode }}
+                                </div>
+                            </div>
+                            <p style="margin:0 0 14px; font-size:14px; color:#374151; text-align:center;">
+                                Atau klik tombol di bawah ini untuk verifikasi langsung:
+                            </p>
+                            <p style="margin:16px 0; text-align:center;">
                                 <a href="{{ $verificationUrl }}"
                                    style="display:inline-block; background:#dc3545; color:#ffffff; text-decoration:none; font-weight:bold; padding:12px 24px; border-radius:999px;">
                                     Verifikasi Email Sekarang
                                 </a>
                             </p>
                             <p style="margin:0 0 12px; font-size:13px; color:#6b7280;">
-                                Tautan ini berlaku selama {{ $expiresMinutes }} menit. Jika tombol di atas tidak berfungsi, salin tautan berikut ke browser kamu:<br>
-                                <span style="word-break:break-all; color:#374151;">{{ $verificationUrl }}</span>
+                                Kode dan tautan ini berlaku selama {{ $expiresMinutes }} menit. Setelah verifikasi berhasil, kamu akan diarahkan ke halaman login.
                             </p>
                             <p style="margin:24px 0 0;">Salam,<br>Tim Parfum Finder</p>
                         </td>

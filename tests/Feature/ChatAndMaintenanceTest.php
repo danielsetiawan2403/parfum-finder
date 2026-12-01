@@ -137,12 +137,16 @@ class ChatAndMaintenanceTest extends TestCase
 
         // Jalankan backup database
         $backupDir = storage_path('app/backups');
-        $before = File::isDirectory($backupDir) ? collect(File::files($backupDir))->pluck('filename')->all() : [];
+        $before = File::isDirectory($backupDir)
+            ? collect(File::files($backupDir))->map(fn ($f) => $f->getFilename())->all()
+            : [];
 
         $this->artisan('app:backup-database --keep=7')->assertExitCode(0);
 
         $newFiles = collect(File::files($backupDir))
-            ->filter(fn ($f) => str_starts_with($f->getFilename(), 'backup-') && ! in_array($f->getFilename(), $before, true));
+            ->filter(fn ($f) => str_starts_with($f->getFilename(), 'backup-') && ! in_array($f->getFilename(), $before, true))
+            ->sortByDesc(fn ($f) => $f->getMTime())
+            ->values();
 
         $this->assertGreaterThanOrEqual(1, $newFiles->count());
 

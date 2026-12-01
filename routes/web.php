@@ -28,6 +28,11 @@ Route::middleware('guest')->group(function () {
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register']);
 
+    // MR-02: Form verifikasi email setelah registrasi (kode 6 digit & kirim ulang)
+    Route::get('/verifikasi-email', [AuthController::class, 'showVerificationForm'])->name('verification.form');
+    Route::post('/verifikasi-email', [AuthController::class, 'verifyCode'])->name('verification.code');
+    Route::post('/verifikasi-email/kirim-ulang', [AuthController::class, 'resendVerification'])->name('verification.send');
+
     // MR-02: Lupa password & reset password berbatas waktu (sekali pakai)
     Route::get('/lupa-password', [PasswordResetController::class, 'showForgotForm'])->name('password.request');
     Route::post('/lupa-password', [PasswordResetController::class, 'sendResetLink'])->name('password.email');
@@ -35,19 +40,15 @@ Route::middleware('guest')->group(function () {
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
 });
 
-// MR-02: Tautan verifikasi email (signed URL, bisa diklik saat login maupun belum login)
+// MR-02: Tautan verifikasi email (signed URL) -> selesai langsung diarahkan ke halaman login
 Route::get('/email/verifikasi/{id}/{hash}', [AuthController::class, 'verifyEmail'])
     ->middleware('signed')
     ->name('verification.verify');
 
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middleware('auth');
 
-// Fitur pengguna login: verifikasi ulang, profil, keranjang, pembelian, pesanan, premium, ulasan, chat
+// Fitur pengguna login: profil, keranjang, pembelian, pesanan, premium, ulasan, chat
 Route::middleware('auth')->group(function () {
-    // MR-02: Kirim ulang verifikasi email
-    Route::post('/email/verifikasi/kirim-ulang', [AuthController::class, 'resendVerification'])
-        ->name('verification.send');
-
     // MR-11: Ubah profil dan password sendiri
     Route::get('/profil', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profil', [ProfileController::class, 'update'])->name('profile.update');

@@ -14,6 +14,7 @@ class VerifyEmailMail extends Mailable
 
     public function __construct(
         public string $recipientName,
+        public string $verificationCode,
         public string $verificationUrl,
         public int $expiresMinutes = 60,
     ) {
@@ -21,7 +22,7 @@ class VerifyEmailMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Verifikasi alamat email Parfum Finder kamu');
+        return new Envelope(subject: 'Kode & Tautan Verifikasi Email Parfum Finder');
     }
 
     public function content(): Content

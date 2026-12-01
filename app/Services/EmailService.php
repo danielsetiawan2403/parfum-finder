@@ -11,6 +11,7 @@ use App\Models\EmailLog;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
@@ -27,14 +28,15 @@ class EmailService
 {
     public function sendVerificationEmail(User $user): EmailLog
     {
+        $code = $this->issueVerificationCode($user);
         $url = $this->makeVerificationUrl($user);
-        $mailable = new VerifyEmailMail($user->name, $url, 60);
+        $mailable = new VerifyEmailMail($user->name, $code, $url, 60);
 
         return $this->sendAndLog(
             type: EmailLog::TYPE_VERIFY_EMAIL,
             recipientEmail: $user->email,
             recipientName: $user->name,
-            subject: 'Verifikasi alamat email Parfum Finder kamu',
+            subject: 'Kode & Tautan Verifikasi Email Parfum Finder',
             mailable: $mailable,
             payload: [
                 'user_id'        => $user->id,
@@ -338,7 +340,21 @@ class EmailService
             return null;
         }
 
-        return new VerifyEmailMail($user->name, $this->makeVerificationUrl($user), 60);
+        $code = $this->issueVerificationCode($user);
+
+        return new VerifyEmailMail($user->name, $code, $this->makeVerificationUrl($user), 60);
+    }
+
+    private function issueVerificationCode(User $user): string
+    {
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $user->forceFill([
+            'email_verification_code'       => Hash::make($code),
+            'email_verification_expires_at' => now()->addMinutes(60),
+        ])->save();
+
+        return $code;
     }
 
     private function makeVerificationUrl(User $user): string
